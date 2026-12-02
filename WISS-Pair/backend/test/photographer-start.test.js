@@ -74,6 +74,19 @@ async function run() {
   await click();
   assert.equal(elements.get('captureBtn').disabled,true,'ending must not reenable shutter');
   vm.runInContext('sessionEndRequested = false',context);
+  vm.runInContext(`
+    var adviceSounds = 0;
+    playAdviceSound = () => { adviceSounds++; };
+    renderRoleGuidance = () => {};
+    photographerGuidanceEnabled = () => true;
+    photos = [{captureSequence:10, deleted:false}];
+    latestDisplayedCaptureSequence = null;
+    displayCompletedAnalysis(photos[0], {analysisId:"analysis-test",captureSequence:10});
+    displayCompletedAnalysis(photos[0], {analysisId:"analysis-test",captureSequence:10});
+  `,context);
+  assert.equal(vm.runInContext('adviceSounds',context),1,'HTTP and WebSocket result must sound only once');
+  vm.runInContext('displayCompletedAnalysis(photos[0], {analysisId:"stale",captureSequence:9})',context);
+  assert.equal(vm.runInContext('adviceSounds',context),1,'stale result must not sound');
   vm.runInContext('photos = [{draftStatus:"ready", draftPhotoId:"first.jpg"}, {draftStatus:"ready", draftPhotoId:"second.jpg"}]', context);
   await context.handleSessionEnded();
   const delivery = requests.find(r=>r.url.endsWith('/photos/share'));

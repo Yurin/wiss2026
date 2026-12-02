@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 struct ContentView: View {
     @State private var selectedIndex = TabbarItem.home.rawValue
@@ -10,6 +11,8 @@ struct ContentView: View {
     @State private var photoRefreshRequest: Int = 0
     @State private var sessionSocketTask: URLSessionWebSocketTask?
     @State private var shouldReconnectSessionSocket = false
+    @State private var adviceSoundPlayer: AVAudioPlayer?
+    @State private var lastSoundAnalysisID: String?
     @State private var roleGuidanceUpdate: RoleGuidanceUpdate?
     @State private var latestRoleGuidanceCaptureSequence: Int?
     @State private var latestRoleGuidanceCaptureTimestamp: Int64?
@@ -225,6 +228,16 @@ struct ContentView: View {
                         return
                     }
                     roleGuidanceUpdate = update
+                    if selectedIndex == TabbarItem.photo.rawValue,
+                       let analysisID = update.analysisId,
+                       lastSoundAnalysisID != analysisID,
+                       update.alignmentError != nil {
+                        lastSoundAnalysisID = analysisID
+                        if let url = Bundle.main.url(forResource: "advice-ready", withExtension: "wav") {
+                            adviceSoundPlayer = try? AVAudioPlayer(contentsOf: url)
+                            adviceSoundPlayer?.play()
+                        }
+                    }
                     print("Received roleGuidanceUpdated: \(update.photoId ?? "unknown")")
                 } catch {
                     print("roleGuidanceUpdated decode error: \(error)")

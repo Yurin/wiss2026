@@ -238,6 +238,35 @@ function shouldDisplayAnalysisPayload(payload, record) {
   );
 }
 
+let adviceAudioContext = null;
+function prepareAdviceSound() {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    adviceAudioContext ||= new AudioContextClass();
+    if (adviceAudioContext.state === "suspended") adviceAudioContext.resume().catch(() => {});
+  } catch { /* Audio is optional; capture must remain available. */ }
+}
+function playAdviceSound() {
+  if (!adviceAudioContext || adviceAudioContext.state !== "running") return;
+  try {
+    for (const [delay, frequency] of [[0, 660], [0.18, 880]]) {
+      const start = adviceAudioContext.currentTime + delay;
+      const oscillator = adviceAudioContext.createOscillator();
+      const gain = adviceAudioContext.createGain();
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(0.24, start + 0.01);
+      gain.gain.linearRampToValueAtTime(0, start + 0.22);
+      oscillator.connect(gain);
+      gain.connect(adviceAudioContext.destination);
+      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+      oscillator.start(start);
+      oscillator.stop(start + 0.23);
+    }
+  } catch { /* Keep the advice visible even when sound is unavailable. */ }
+}
+
 function displayCompletedAnalysis(record, payload) {
   if (!photographerGuidanceEnabled() || payload.guidanceSuppressed || !shouldDisplayAnalysisPayload(payload, record)) return false;
   const timestamp = nowTimestamp();
@@ -247,6 +276,10 @@ function displayCompletedAnalysis(record, payload) {
   record.webGuidanceDisplayTimestamp = record.webGuidanceDisplayTimestamp || timestamp;
   record.displayedAnalysisId = analysisId;
   renderRoleGuidance(payload);
+  if (analysisId && record.notifiedAnalysisId !== analysisId) {
+    record.notifiedAnalysisId = analysisId;
+    playAdviceSound();
+  }
   return true;
 }
 
@@ -816,6 +849,7 @@ captureBtn.addEventListener("click", async () => {
     return;
   }
 
+  prepareAdviceSound();
   setCaptureAnalysisBusy(true);
   try {
     const outputWidth = 900;
