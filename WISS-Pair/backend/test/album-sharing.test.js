@@ -12,6 +12,14 @@ async function run() {
  const photo=(sid,name)=>{fs.mkdirSync(path.join(dir(sid),'photos'),{recursive:true});fs.writeFileSync(path.join(dir(sid),'photos',name),'image');};
  const end=sid=>fs.writeFileSync(path.join(dir(sid),'session-lifecycle.json'),JSON.stringify({status:'ended'}));
  try {
+  const pendingEnv = { IMMICH_ALBUM_ID:'', IMMICH_ENABLED:'false', IMMICH_DELIVERY_MODE:'hold' };
+  const pending = new AlbumSharing(path.join(root,'unconfigured'),pendingEnv,adapters);
+  assert.equal(pending.policy().accepting,true,'consent available before endpoint configuration');
+  assert.equal(pending.policy().ready,false);
+  pending.consent('pending',true,CONSENT_VERSION);
+  await pending.tick();
+  assert.equal(uploads,0,'no upload before endpoint configuration');
+  assert.equal(pendingEnv.IMMICH_ALBUM_ID,env.IMMICH_ALBUM_ID);
   let album = new AlbumSharing(root,env,adapters);
   assert.throws(()=>album.consent('yes',true,'stale'));
   album.consent('yes',true,CONSENT_VERSION);

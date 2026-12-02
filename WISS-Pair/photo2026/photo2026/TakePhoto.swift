@@ -63,6 +63,7 @@ struct TakePhoto: View {
     @State private var isVisible = false
     @State private var displayMode: SessionDisplayMode = .qr
     @State private var hasReceivedFirstFrame = false
+    @State private var hasEnteredPreview = false
     @State private var photographerJoined = false
     @State private var showGuideAdjustments = false
 
@@ -209,7 +210,7 @@ private extension TakePhoto {
     }
 
     var captureStepMessage: String {
-        if displayMode == .qr && hasReceivedFirstFrame {
+        if displayMode == .qr && hasEnteredPreview {
             return "撮影者にQRを読み取り直してもらい、接続後に「カメラ映像に戻る」を押してください。"
         }
         if connectionState == .disconnected || connectionState == .reconnecting {
@@ -241,7 +242,7 @@ private extension TakePhoto {
                     .padding(.horizontal, 20)
                     .padding(.top, 16)
 
-                    if hasReceivedFirstFrame {
+                    if hasEnteredPreview {
                         Button {
                             displayMode = displayMode == .qr ? .preview : .qr
                         } label: {
@@ -564,7 +565,7 @@ private extension TakePhoto {
             QRCodeView(text: sessionURLString)
                 .frame(width: 220, height: 220)
 
-            Text(hasReceivedFirstFrame ? "撮影者の端末でカメラの使用を許可してください。準備できたら上のボタンで映像に戻れます。" : "QRを開いたら、撮影者の端末でカメラの使用を許可してください。映像が届くと自動で切り替わります。")
+            Text(hasReceivedFirstFrame ? "撮影者の端末でカメラの使用を許可してください。準備できたら上のボタンで映像に戻れます。" : "QRを開いたら、撮影者の端末でカメラの使用を許可してください。撮影者が参加すると自動で映像画面に切り替わります。")
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .foregroundColor(.secondary)
@@ -856,14 +857,18 @@ private extension TakePhoto {
 // MARK: - Actions
 private extension TakePhoto {
 
+    func enterPreviewOnce() {
+        guard !hasEnteredPreview else { return }
+        hasEnteredPreview = true
+        displayMode = .preview
+        previewScrollRequest += 1
+    }
+
     func receiveFirstFrame(_ image: UIImage) {
         remoteImage = image
         photographerJoined = true
-        if !hasReceivedFirstFrame {
-            hasReceivedFirstFrame = true
-            displayMode = .preview
-            previewScrollRequest += 1
-        }
+        hasReceivedFirstFrame = true
+        enterPreviewOnce()
     }
 
     func startSession() {
@@ -882,6 +887,7 @@ private extension TakePhoto {
         remoteImage = nil
         displayMode = .qr
         hasReceivedFirstFrame = false
+        hasEnteredPreview = false
         photographerJoined = false
         showGuideAdjustments = false
         receivedImages = []
@@ -1034,6 +1040,7 @@ private extension TakePhoto {
                         DispatchQueue.main.async {
                             guard self.wsTask === task else { return }
                             self.photographerJoined = state.joined
+                            if state.joined { self.enterPreviewOnce() }
                             if !state.streaming { self.remoteImage = nil }
                         }
                     }

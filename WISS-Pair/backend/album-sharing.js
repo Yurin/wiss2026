@@ -11,6 +11,8 @@ const photoId = (sessionId, filename) => createHash('sha256').update(`${sessionI
 class AlbumSharing {
   constructor(root, env = process.env, adapters = {}) {
     this.env = env;
+    // The conference album is fixed; its network endpoint can be configured later.
+    if (!env.IMMICH_ALBUM_ID?.trim()) env.IMMICH_ALBUM_ID = 'd37c0696-380a-44e0-a9b8-4ae8e8a31f6f';
     this.store = new Store(path.join(root, 'album-sharing'), 1);
     this.integrations = new Integrations(this.store, env, adapters);
   }
