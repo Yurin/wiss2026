@@ -705,10 +705,7 @@ private extension TakePhoto {
                             Image(systemName: "photo")
                                 .font(.caption2.weight(.black))
 
-                            Text(guide.title)
-                                .font(.caption2.weight(.black))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
+                            Spacer(minLength: 0)
 
                             Button {
                                 showReferencePreview = false
