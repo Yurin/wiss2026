@@ -72,7 +72,6 @@ struct TakePhoto: View {
     @State private var photographerGuideType: GuideType = .rectangle
     @State private var overlayOpacity: Double = 0.45
     @State private var showGridOverlay: Bool = true
-    @State private var showReferencePreview: Bool = true
     @State private var sharedGuideHorizontalOffset: Double = 0.0
     @State private var sharedGuideVerticalOffset: Double = 0.0
     @State private var sharedGuideScale: Double = 1.0
@@ -697,65 +696,25 @@ private extension TakePhoto {
     }
 
     var referencePreviewOverlay: some View {
-        VStack {
-            HStack(alignment: .top) {
-                if showReferencePreview, let guide = currentGuide, let image = guide.referenceUIImage {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "photo")
-                                .font(.caption2.weight(.black))
-
-                            Spacer(minLength: 0)
-
-                            Button {
-                                showReferencePreview = false
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.caption2.weight(.black))
-                                    .frame(width: 22, height: 22)
-                            }
-                            .accessibilityLabel("元画像を隠す")
-                        }
-                        .foregroundColor(.white)
-
-                        Image(uiImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 86, height: 112)
-                            .clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .padding(8)
-                    .frame(width: 126, alignment: .leading)
-                    .background(Color.black.opacity(0.54))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        GeometryReader { proxy in
+            if let image = currentGuide?.referenceUIImage {
+                let width = min(108, max(72, proxy.size.width * 0.24))
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: width, height: width * 4 / 3)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(Color.white.opacity(0.9), lineWidth: 2)
                     }
-                } else if currentGuide?.referenceUIImage != nil {
-                    Button {
-                        showReferencePreview = true
-                    } label: {
-                        Image(systemName: "photo")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(Color.black.opacity(0.48))
-                            .clipShape(Circle())
-                            .overlay {
-                                Circle().stroke(Color.white.opacity(0.18), lineWidth: 1)
-                            }
-                    }
-                    .accessibilityLabel("元画像を表示")
-                }
-
-                Spacer()
+                    .shadow(color: .black.opacity(0.3), radius: 5, x: 0, y: 2)
+                    .padding(12)
+                    .accessibilityLabel("お手本写真")
             }
-
-            Spacer()
         }
-        .padding(10)
+        .allowsHitTesting(false)
     }
 
     var gridToggleButton: some View {
@@ -1152,7 +1111,6 @@ private extension TakePhoto {
         isSavingPhotos = false
         overlayOpacity = 0.45
         showGridOverlay = true
-        showReferencePreview = true
         resetSharedGuideTransform()
         shouldReconnectWebSocket = false
     }
