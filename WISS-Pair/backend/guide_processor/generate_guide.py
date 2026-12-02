@@ -93,7 +93,8 @@ def main():
             try:
                 pose_keypoints = detect_person_keypoints(output_image, target_box=person_box)
             except Exception as error:
-                raise GuideDetectionError("目の位置の検出を実行できませんでした。") from error
+                print(f"Eye detection unavailable, keeping the person rectangle: {error}")
+                pose_keypoints = None
 
     if args.type == "silhouette":
         try:

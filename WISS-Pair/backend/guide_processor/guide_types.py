@@ -30,8 +30,10 @@ def eye_marker(image, pose_keypoints, person_box):
                 and confidence >= 0.5 and x > 0 and y > 0
                 and rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]):
             eyes.append((x, y))
-    if len(eyes) != 2:
-        raise GuideDetectionError("両目の位置を検出できませんでした。目が見える写真やトリミング範囲で再試行してください。")
+    if not eyes:
+        return None
+    if len(eyes) == 1:
+        return eyes[0], image.width * 0.015
     center = ((eyes[0][0] + eyes[1][0]) / 2, (eyes[0][1] + eyes[1][1]) / 2)
     distance = math.dist(*eyes)
     radius = max(image.width * 0.015, min(distance * 0.8, image.width * 0.12))
@@ -49,7 +51,10 @@ def create_rectangle_guide(image, person_box=None, **_):
 def create_keypoints_guide(image, person_box=None, pose_keypoints=None, **_):
     canvas = create_rectangle_guide(image, person_box)
     draw = ImageDraw.Draw(canvas, "RGBA")
-    (x, y), radius = eye_marker(image, pose_keypoints, person_box)
+    marker = eye_marker(image, pose_keypoints, person_box)
+    if marker is None:
+        return canvas
+    (x, y), radius = marker
     # An unfilled circle keeps the eyes visible beneath the overlay.
     draw.ellipse((x - radius, y - radius, x + radius, y + radius),
                  outline=(255, 255, 255, 240), width=max(4, int(image.width * 0.008)))
