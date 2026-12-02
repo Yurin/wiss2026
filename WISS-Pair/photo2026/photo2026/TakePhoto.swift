@@ -64,6 +64,7 @@ struct TakePhoto: View {
     @State private var displayMode: SessionDisplayMode = .qr
     @State private var hasReceivedFirstFrame = false
     @State private var hasEnteredPreview = false
+    @State private var showGuideGestureHint = true
     @State private var photographerJoined = false
     @State private var showGuideAdjustments = false
 
@@ -228,19 +229,6 @@ private extension TakePhoto {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(hasReceivedFirstFrame ? "ふたりで撮影" : "撮影者をつなぐ")
-                            .font(.title2.bold())
-                        Text(albumAgreed ? "学会アルバム：終了時に自動共有" : "学会アルバム：共有しない")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(captureStepMessage)
-                            .font(.subheadline)
-                            .foregroundStyle(AppStyle.secondaryText)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
-
                     if hasEnteredPreview {
                         Button {
                             displayMode = displayMode == .qr ? .preview : .qr
@@ -617,6 +605,32 @@ private extension TakePhoto {
 
                             referencePreviewOverlay
                             gridToggleButton
+                            if showGuideGestureHint && subjectGuideImage != nil {
+                                VStack {
+                                    Spacer()
+                                    Button {
+                                        showGuideGestureHint = false
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Text("指で位置や大きさを調整できます")
+                                                .font(.footnote.weight(.semibold))
+                                            Image(systemName: "xmark.circle.fill")
+                                        }
+                                        .foregroundStyle(.primary)
+                                        .padding(12)
+                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                        .overlay(alignment: .top) {
+                                            Image(systemName: "arrowtriangle.up.fill")
+                                                .foregroundStyle(.white.opacity(0.9))
+                                                .offset(y: -10)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("指で位置や大きさを調整できます。タップして閉じる")
+                                    .padding(.horizontal, 12)
+                                    .padding(.bottom, 20)
+                                }
+                            }
                         }
                     } else {
                         VStack(spacing: 12) {
@@ -843,6 +857,7 @@ private extension TakePhoto {
         displayMode = .qr
         hasReceivedFirstFrame = false
         hasEnteredPreview = false
+        showGuideGestureHint = true
         photographerJoined = false
         showGuideAdjustments = false
         receivedImages = []
