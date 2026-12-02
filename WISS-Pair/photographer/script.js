@@ -30,7 +30,6 @@ const roleGuidancePhoto = document.getElementById("roleGuidancePhoto");
 const analysisState = document.getElementById("analysisState");
 const photographerGuidanceList = document.getElementById("photographerGuidanceList");
 const framingReady = document.getElementById("framingReady");
-const poseReady = document.getElementById("poseReady");
 const captureReady = document.getElementById("captureReady");
 const guideControls = document.querySelectorAll(".guide-control");
 const status = document.querySelector(".status");
@@ -284,7 +283,6 @@ function renderRoleGuidance(payload = latestRoleGuidance) {
   });
 
   updateReadyChip(framingReady, "構図", payload.ready?.framingReady);
-  updateReadyChip(poseReady, "ポーズ", payload.ready?.poseReady);
   updateReadyChip(captureReady, "撮影", payload.ready?.captureReady);
 }
 

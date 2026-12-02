@@ -244,7 +244,9 @@ def main():
     reference = load_json(args.reference)
     observation = load_json(args.observation)
     guide_transform = json.loads(args.guide_transform) if args.guide_transform else {}
-    result = analyze(reference, observation, guide_transform, args.condition, load_config(args.config))
+    from composition_guidance import analyze_composition
+    result = analyze_composition(transformed_reference(reference, guide_transform), observation)
+    result["appliedGuideTransform"] = guide_transform
     text = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     if args.output:
         output_path = Path(args.output)

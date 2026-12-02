@@ -216,3 +216,27 @@ def extract_normalized_person_features(image):
         "confidence": confidence,
         "warnings": warnings,
     }
+
+
+def extract_composition_features(image):
+    """One small object-detector pass; never infer masks or joint positions."""
+    from person_detector import load_model, _person_indices, _box_tuple
+    result = {"source": "not-detected", "personCount": 0, "confidence": 0.0,
+              "personBox": {"x": 0, "y": 0, "width": 0, "height": 0},
+              "bodyCenter": {"x": 0, "y": 0}, "keypoints": [], "anchors": {},
+              "silhouette": {"available": False}, "warnings": []}
+    try:
+        boxes = load_model(task="detect").predict(image, imgsz=640, conf=0.3, classes=[0], verbose=False)[0].boxes
+        indices = _person_indices(boxes, 0.3)
+        result["personCount"] = len(indices)
+        if len(indices) == 1:
+            index = indices[0]
+            result["personBox"] = normalize_box(_box_tuple(boxes, index), image.width, image.height)
+            result["bodyCenter"] = body_center(result["personBox"])
+            result["confidence"] = float(boxes.conf[index])
+            result["source"] = "person-detection"
+        else:
+            result["warnings"].append("人物を1人、画面に収めてください")
+    except Exception as error:
+        result["warnings"].append(f"人物検出エラー: {error}")
+    return result

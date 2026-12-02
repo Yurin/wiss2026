@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from feature_utils import extract_normalized_person_features, iso_now, prepare_3x4_image
+from feature_utils import extract_composition_features, iso_now, prepare_3x4_image
 
 
 def parse_args():
@@ -45,10 +45,11 @@ def main():
         args.height,
         crop_rect=crop_rect_from_args(args),
     )
-    features = extract_normalized_person_features(image)
+    features = extract_composition_features(image)
 
     reference_guide = {
         "schemaVersion": "1.0",
+        "analysisMode": "composition",
         "kind": "ReferenceGuide",
         "guideId": args.guide_id,
         "referencePhotoId": args.reference_photo_id,

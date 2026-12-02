@@ -320,7 +320,7 @@ private extension TakePhoto {
     var subjectGuidancePanel: some View {
         if let update = roleGuidanceUpdate {
             VStack(alignment: .leading, spacing: 10) {
-                Label("現在の修正", systemImage: "figure.stand")
+                Label("構図の確認", systemImage: "figure.stand")
                     .font(.subheadline.weight(.bold))
 
                 if update.guidanceProgress?.contains(where: { $0.targetRole == "subject" && $0.wasSelected && $0.newlyResolved }) == true {
@@ -332,7 +332,7 @@ private extension TakePhoto {
                         .font(.footnote)
                         .foregroundColor(AppStyle.secondaryText)
                 } else if update.subjectGuidance.isEmpty {
-                    Text(update.ready?.poseReady == true ? "ポーズはOKです。" : "現在、被写体向けの指示はありません。")
+                    Text("構図の調整は撮影者に案内しています。ポーズはお手本を見ながら合わせてください。")
                         .font(.footnote)
                         .foregroundColor(AppStyle.secondaryText)
                 } else {
@@ -354,7 +354,6 @@ private extension TakePhoto {
 
                 HStack(spacing: 8) {
                     readyStatusChip("構図", value: update.ready?.framingReady)
-                    readyStatusChip("ポーズ", value: update.ready?.poseReady)
                     readyStatusChip("撮影準備", value: update.ready?.captureReady)
                 }
             }

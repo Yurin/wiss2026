@@ -4,7 +4,7 @@ import json
 import time
 from pathlib import Path
 
-from feature_utils import extract_normalized_person_features, prepare_3x4_image
+from feature_utils import extract_composition_features, prepare_3x4_image
 
 
 def parse_args():
@@ -21,9 +21,10 @@ def parse_args():
 def main():
     args = parse_args()
     image, _ = prepare_3x4_image(args.input, args.width, args.height)
-    features = extract_normalized_person_features(image)
+    features = extract_composition_features(image)
     observation = {
         "schemaVersion": "1.0",
+        "analysisMode": "composition",
         "kind": "LiveObservation",
         "timestamp": time.time(),
         "sessionId": args.session_id,
