@@ -551,7 +551,6 @@ function connectVideoSocket() {
 
     clearError();
     setStatus(`セッション: ${sessionId} - ライブ接続済み`);
-    setCaptureStep("準備ができました。写真を撮りましょう", "映像は被写体に共有中です。撮影が終わったら「撮影を終了して写真を送る」を押してください。");
 
     if (liveInterval) {
       clearInterval(liveInterval);
@@ -570,7 +569,6 @@ function connectVideoSocket() {
       return;
     }
 
-    setCaptureStep("映像をつなぎ直しています", "このページを開いたままお待ちください。");
     showError("ライブ共有の接続が切断されました。再接続を試みます。");
     scheduleVideoReconnect();
   });
@@ -693,15 +691,11 @@ function centeredSourceRect(sourceWidth, sourceHeight, targetAspect) {
   };
 }
 
-function setCaptureStep(title, message) {
-  document.getElementById("captureStepTitle").textContent = title;
-  document.getElementById("captureStepMessage").textContent = message;
-}
+
 
 function startLiveShare() {
   if (sessionEndRequested || !video.srcObject) return;
   if (!sessionId) {
-    setCaptureStep("被写体のQRを読み取ってください", "被写体側のQRコードからこの画面を開くと、映像共有を開始します。");
     showActionHint("被写体側のQRコードからこの画面を開いてください。");
     return;
   }
@@ -796,12 +790,10 @@ async function startCamera() {
     }
     currentStream = stream;
     video.srcObject = stream;
-    setCaptureStep("カメラの準備ができました", "被写体へ映像をつないでいます。そのままお待ちください。");
     startLiveShare();
 
   } catch (error) {
     console.error(error);
-    setCaptureStep("カメラを使用できません", "ブラウザのカメラ権限を許可して、このページを再読み込みしてください。");
     showActionHint(
       "カメラを起動できませんでした。権限を許可してから、このページを再読み込みしてください。"
     );
