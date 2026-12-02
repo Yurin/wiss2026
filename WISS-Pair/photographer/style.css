@@ -813,3 +813,20 @@ textarea:focus-visible, summary:focus-visible {
 .capture-instruction p { margin: 6px 0; font-size: 14px; line-height: 1.5; }
 .guide-adjustments { margin-bottom: 14px; }
 .guide-adjustments summary { cursor: pointer; padding: 12px 0; font-weight: 700; }
+
+.capture-busy-status {
+  position: absolute;
+  bottom: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90%;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.75);
+  color: white;
+  font-size: 14px;
+  pointer-events: none;
+}
+.capture-busy-status[hidden] { display: none; }
+.capture-btn:disabled { opacity: 0.45; cursor: wait; }

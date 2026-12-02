@@ -37,6 +37,43 @@ async function run() {
   assert.ok(calls.every(url=>!/(experiments|research|participant)/.test(url)));
   assert.ok(controls.every(e=>e.hidden===false));
   assert.ok(!requests.some(r=>r.url.endsWith('/photos/share')), 'no final photo delivery during capture');
+  // Exercise the actual click handler with independently controlled upload/analysis.
+  elements.get('video').videoWidth=900; elements.get('video').videoHeight=1200;
+  elements.get('canvas').getContext=()=>({drawImage(){}});
+  elements.get('canvas').toDataURL=()=>"data:image/jpeg;base64,test";
+  context.crypto={randomUUID:()=>"capture-test"};
+  vm.runInContext(`
+    updateThumbnails = () => {};
+    updatePhotoCount = () => {};
+    photographerGuidanceEnabled = () => false;
+    var releaseUpload, releaseAnalysis;
+    uploadDraftAndAnalyze = async record => {
+      await new Promise(resolve => { releaseUpload = resolve; });
+      record.analysisPromise = new Promise(resolve => { releaseAnalysis = resolve; });
+    };
+  `,context);
+  const click=elements.get('captureBtn').handlers.click;
+  const first=click();
+  assert.equal(elements.get('captureBtn').disabled,true);
+  assert.equal(elements.get('captureBusyStatus').hidden,false);
+  await click();
+  assert.equal(vm.runInContext('photos.length',context),1,'double click ignored while upload pending');
+  vm.runInContext('releaseUpload()',context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements.get('captureBtn').disabled,true,'must wait for analysis, not just upload');
+  await click();
+  assert.equal(vm.runInContext('photos.length',context),1);
+  vm.runInContext('releaseAnalysis()',context);
+  await first;
+  assert.equal(elements.get('captureBtn').disabled,false);
+  assert.equal(elements.get('captureBusyStatus').hidden,true);
+  vm.runInContext('uploadDraftAndAnalyze = async record => { record.analysisStatus = "failed"; }',context);
+  await click();
+  assert.equal(elements.get('captureBtn').disabled,false,'failure unlocks shutter');
+  vm.runInContext('uploadDraftAndAnalyze = async record => { sessionEndRequested = true; }',context);
+  await click();
+  assert.equal(elements.get('captureBtn').disabled,true,'ending must not reenable shutter');
+  vm.runInContext('sessionEndRequested = false',context);
   vm.runInContext('photos = [{draftStatus:"ready", draftPhotoId:"first.jpg"}, {draftStatus:"ready", draftPhotoId:"second.jpg"}]', context);
   await context.handleSessionEnded();
   const delivery = requests.find(r=>r.url.endsWith('/photos/share'));

@@ -798,8 +798,17 @@ toggleGridBtn.addEventListener("click", () => {
 
 });
 
+let captureAnalysisBusy = false;
+function setCaptureAnalysisBusy(busy) {
+  captureAnalysisBusy = busy;
+  captureBtn.disabled = busy || sessionEndRequested;
+  captureBtn.setAttribute("aria-busy", String(busy));
+  captureBtn.setAttribute("aria-label", busy ? "解析中。しばらくお待ちください" : "撮影");
+  document.getElementById("captureBusyStatus").hidden = !busy;
+}
+
 captureBtn.addEventListener("click", async () => {
-  if (sessionEndRequested || isSendingPhotos) return;
+  if (sessionEndRequested || isSendingPhotos || captureAnalysisBusy) return;
   if (!video.videoWidth || !video.videoHeight) {
     showActionHint(
       "『撮影』はカメラ映像が見えてから使えます。映像が表示されるまで少し待ってから、もう一度押してください。"
@@ -807,84 +816,94 @@ captureBtn.addEventListener("click", async () => {
     return;
   }
 
-  const outputWidth = 900;
-  const outputHeight = 1200;
-  canvas.width = outputWidth;
-  canvas.height = outputHeight;
+  setCaptureAnalysisBusy(true);
+  try {
+    const outputWidth = 900;
+    const outputHeight = 1200;
+    canvas.width = outputWidth;
+    canvas.height = outputHeight;
 
-  const ctx = canvas.getContext("2d");
-  const targetAspect = outputWidth / outputHeight;
-  const sourceRect = centeredSourceRect(video.videoWidth, video.videoHeight, targetAspect);
+    const ctx = canvas.getContext("2d");
+    const targetAspect = outputWidth / outputHeight;
+    const sourceRect = centeredSourceRect(video.videoWidth, video.videoHeight, targetAspect);
 
-  ctx.drawImage(
-    video,
-    sourceRect.x,
-    sourceRect.y,
-    sourceRect.width,
-    sourceRect.height,
-    0,
-    0,
-    outputWidth,
-    outputHeight
-  );
+    ctx.drawImage(
+      video,
+      sourceRect.x,
+      sourceRect.y,
+      sourceRect.width,
+      sourceRect.height,
+      0,
+      0,
+      outputWidth,
+      outputHeight
+    );
 
-  const imageUrl = canvas.toDataURL("image/jpeg", 0.92);
-  const captureTimestamp = nowTimestamp();
-  const record = {
-    clientId: crypto.randomUUID?.() ||
-      `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    imageUrl,
-    captureSequence: nextCaptureSequence(),
-    captureTimestamp,
-    draftPhotoId: null,
-    draftStatus: "uploading",
-    deleted: false,
-    uploadPromise: null,
-    analysisPromise: null,
-    analysisStatus: "waiting",
-    analysisStartTimestamp: null,
-    analysisEndTimestamp: null,
-    analysisId: null,
-    draftSaveStartTimestamp: null,
-    draftSaveEndTimestamp: null,
-    analysisStartedReceivedTimestamp: null,
-    analysisCompletedReceivedTimestamp: null,
-    analysisFailedReceivedTimestamp: null,
-    displayTimestamp: null,
-    webGuidanceDisplayTimestamp: null,
-    displayedAnalysisId: null,
-    analysisPayload: null,
-    errorReason: null,
-    guideId: activeGuideId,
-    guideTransform: {
-      translationX: guideTransform.offsetX,
-      translationY: guideTransform.offsetY,
-      scale: guideTransform.scale,
-    },
-  };
-  photos.push(record);
-  if (wsSession?.readyState === WebSocket.OPEN) {
-    try {
-      wsSession.send(JSON.stringify({ type: "photo-captured", captureId: record.clientId }));
-    } catch (error) {
-      console.warn("Capture notification could not be sent", error);
+    const imageUrl = canvas.toDataURL("image/jpeg", 0.92);
+    const captureTimestamp = nowTimestamp();
+    const record = {
+      clientId: crypto.randomUUID?.() ||
+        `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      imageUrl,
+      captureSequence: nextCaptureSequence(),
+      captureTimestamp,
+      draftPhotoId: null,
+      draftStatus: "uploading",
+      deleted: false,
+      uploadPromise: null,
+      analysisPromise: null,
+      analysisStatus: "waiting",
+      analysisStartTimestamp: null,
+      analysisEndTimestamp: null,
+      analysisId: null,
+      draftSaveStartTimestamp: null,
+      draftSaveEndTimestamp: null,
+      analysisStartedReceivedTimestamp: null,
+      analysisCompletedReceivedTimestamp: null,
+      analysisFailedReceivedTimestamp: null,
+      displayTimestamp: null,
+      webGuidanceDisplayTimestamp: null,
+      displayedAnalysisId: null,
+      analysisPayload: null,
+      errorReason: null,
+      guideId: activeGuideId,
+      guideTransform: {
+        translationX: guideTransform.offsetX,
+        translationY: guideTransform.offsetY,
+        scale: guideTransform.scale,
+      },
+    };
+    photos.push(record);
+    if (wsSession?.readyState === WebSocket.OPEN) {
+      try {
+        wsSession.send(JSON.stringify({ type: "photo-captured", captureId: record.clientId }));
+      } catch (error) {
+        console.warn("Capture notification could not be sent", error);
+      }
     }
-  }
-  latestCapturedClientId = record.clientId;
-  updateThumbnails();
-  updatePhotoCount();
+    latestCapturedClientId = record.clientId;
+    updateThumbnails();
+    updatePhotoCount();
 
-  if (photographerGuidanceEnabled()) {
-    if (record.guideId) {
-      showAnalysisWaiting();
-    } else {
-      record.analysisStatus = "skippedMissingGuide";
-      record.errorReason = "guideIdMissing";
-      showAnalysisSkipped(null, "guideIdがないため解析をスキップしました");
+    if (photographerGuidanceEnabled()) {
+      if (record.guideId) {
+        showAnalysisWaiting();
+      } else {
+        record.analysisStatus = "skippedMissingGuide";
+        record.errorReason = "guideIdMissing";
+        showAnalysisSkipped(null, "guideIdがないため解析をスキップしました");
+      }
     }
-  }
 
-  record.uploadPromise = uploadDraftAndAnalyze(record);
+    record.uploadPromise = uploadDraftAndAnalyze(record);
+    await record.uploadPromise;
+    await record.analysisPromise;
+  } catch (error) {
+    console.error("Capture processing failed", error);
+    showActionHint("撮影処理に失敗しました。もう一度お試しください。");
+  } finally {
+    setCaptureAnalysisBusy(false);
+  }
 });
 
 function updatePhotoCount() {
