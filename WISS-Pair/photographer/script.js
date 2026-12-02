@@ -863,6 +863,13 @@ captureBtn.addEventListener("click", async () => {
     },
   };
   photos.push(record);
+  if (wsSession?.readyState === WebSocket.OPEN) {
+    try {
+      wsSession.send(JSON.stringify({ type: "photo-captured", captureId: record.clientId }));
+    } catch (error) {
+      console.warn("Capture notification could not be sent", error);
+    }
+  }
   latestCapturedClientId = record.clientId;
   updateThumbnails();
   updatePhotoCount();

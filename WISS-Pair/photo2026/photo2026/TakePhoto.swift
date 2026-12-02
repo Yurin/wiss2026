@@ -2,6 +2,7 @@ import SwiftUI
 import Photos
 import CoreImage.CIFilterBuiltins
 import UIKit
+import AVFoundation
 
 enum TakePhotoPhase {
     case sharingChoice
@@ -65,6 +66,8 @@ struct TakePhoto: View {
     @State private var hasReceivedFirstFrame = false
     @State private var hasEnteredPreview = false
     @State private var showGuideGestureHint = true
+    @State private var captureNoticeID: String?
+    @State private var shutterPlayer: AVAudioPlayer?
     @State private var photographerJoined = false
     @State private var showGuideAdjustments = false
 
@@ -140,6 +143,16 @@ struct TakePhoto: View {
                 receivingPhotoView
             case .receivedPhoto:
                 receivedPhotoView
+            }
+        }
+        .overlay(alignment: .top) {
+            if captureNoticeID != nil {
+                Label("撮影しました", systemImage: "camera.fill")
+                    .font(.subheadline.bold())
+                    .padding(12)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, 12)
+                    .allowsHitTesting(false)
             }
         }
         .onAppear {
@@ -996,6 +1009,23 @@ private extension TakePhoto {
                     }
 
                 case .string(let text):
+                    if let data = text.data(using: .utf8),
+                       let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       event["type"] as? String == "photo-captured",
+                       let captureID = event["captureId"] as? String {
+                        DispatchQueue.main.async {
+                            guard self.wsTask === task, self.isVisible,
+                                  self.captureNoticeID != captureID else { return }
+                            self.captureNoticeID = captureID
+                            if let url = Bundle.main.url(forResource: "shutter", withExtension: "wav") {
+                                self.shutterPlayer = try? AVAudioPlayer(contentsOf: url)
+                                self.shutterPlayer?.play()
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                if self.captureNoticeID == captureID { self.captureNoticeID = nil }
+                            }
+                        }
+                    }
                     if let json = text.data(using: .utf8),
                        let state = try? JSONDecoder().decode(PhotographerPresence.self, from: json),
                        state.type == "photographer-state" {

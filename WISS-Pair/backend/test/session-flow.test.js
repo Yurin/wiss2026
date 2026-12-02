@@ -129,6 +129,20 @@ async function run() {
     const presence = waitForMessage(receiver, value => value?.type === "photographer-state" && value.joined && !value.streaming);
     const photographer = await openSocket(`${wsBaseUrl}/ws/session?sessionId=${sessionId}&role=photographer`);
     sockets.push(photographer);
+    const captureEvent = waitForMessage(receiver, value => value?.type === "photo-captured");
+    photographer.send(JSON.stringify({ type: "photo-captured", captureId: "test-capture-1" }));
+    const captured = await captureEvent;
+    assert.equal(captured.captureId, "test-capture-1");
+    assert.equal(captured.sessionId, sessionId);
+    let extraCaptures = 0;
+    const countCaptures = data => { try { if (JSON.parse(data.toString()).type === "photo-captured") extraCaptures++; } catch {} };
+    receiver.on("message", countCaptures);
+    photographer.send(JSON.stringify({ type: "photo-captured", captureId: "test-capture-1" }));
+    watcher.send(JSON.stringify({ type: "photo-captured", captureId: "not-a-photographer" }));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    receiver.off("message", countCaptures);
+    assert.equal(extraCaptures, 0, "duplicate and non-photographer capture events must not relay");
+
     await presence;
     const streaming = waitForMessage(receiver, value => value?.type === "photographer-state" && value.streaming);
     const sender = await openSocket(`${wsBaseUrl}/ws/video?sessionId=${sessionId}&role=sender`);

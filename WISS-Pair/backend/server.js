@@ -721,6 +721,21 @@ sessionWss.on("connection", (ws, req) => {
 
   const session = getOrCreateSession(sessionId);
   session.watchers.add(ws);
+  const capturedIds = new Set();
+  ws.on("message", (data, isBinary) => {
+    if (isBinary || data.length > 1024 || !session.photographers.has(ws)) return;
+    try {
+      const event = JSON.parse(data.toString());
+      if (event.type !== "photo-captured" || typeof event.captureId !== "string" ||
+          !/^[a-zA-Z0-9-]{1,100}$/.test(event.captureId) || capturedIds.has(event.captureId) ||
+          readJsonFile(getSessionLifecyclePath(sessionId))?.status === "ended") return;
+      capturedIds.add(event.captureId);
+      if (capturedIds.size > 256) capturedIds.delete(capturedIds.values().next().value);
+      for (const receiver of session.receivers) {
+        sendJson(receiver, { type: "photo-captured", captureId: event.captureId, sessionId });
+      }
+    } catch { /* Ignore malformed capture notifications. */ }
+  });
   if (url.searchParams.get("role") === "photographer") session.photographers.add(ws);
   notifyPhotographerPresence(sessionId);
   sendJson(ws, {
