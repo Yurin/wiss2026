@@ -12,6 +12,7 @@ const { execFileSync } = require("child_process");
 const { randomUUID } = require("crypto");
 const { WebSocket, WebSocketServer } = require("ws");
 
+const { AlbumSharing } = require("./album-sharing");
 const app = express();
 const port = process.env.PORT || 3101;
 const host = process.env.HOST || "127.0.0.1";
@@ -23,6 +24,7 @@ const uploadFileSizeLimit = Number(process.env.UPLOAD_FILE_SIZE_LIMIT || 20 * 10
 const dataRoot = process.env.WISS_DATA_DIR || path.join(__dirname, "data", "pair");
 const uploadRoot = path.join(dataRoot, "uploads");
 const referenceGuideRoot = path.join(dataRoot, "reference_guides");
+const albumSharing = new AlbumSharing(dataRoot);
 const dataDirectories = {
   photos: "photos",
   drafts: "drafts",
@@ -509,10 +511,18 @@ function getOrCreateSession(sessionId) {
       senders: new Set(),
       receivers: new Set(),
       watchers: new Set(),
+      photographers: new Set(),
     });
   }
 
   return sessions.get(sessionId);
+}
+
+function notifyPhotographerPresence(sessionId) {
+  const session = sessions.get(sessionId);
+  if (!session) return;
+  const state = { type: "photographer-state", joined: session.photographers.size > 0 || session.senders.size > 0, streaming: session.senders.size > 0 };
+  for (const receiver of session.receivers) sendJson(receiver, state);
 }
 
 function cleanupSession(sessionId) {
@@ -531,6 +541,11 @@ function sendJson(ws, payload) {
 }
 
 function notifySession(sessionId, payload) {
+  if (payload.type === "photos-updated") {
+    const lifecyclePath = getSessionLifecyclePath(sessionId);
+    const lifecycle = readJsonFile(lifecyclePath);
+    if (lifecycle?.status === "ended") writeJsonFile(lifecyclePath, { ...lifecycle, deliveryStatus: "complete" });
+  }
   const session = sessions.get(sessionId);
   if (!session) return;
 
@@ -542,6 +557,7 @@ function notifySession(sessionId, payload) {
 function removeSessionFiles(sessionId) {
   const sessionDir = getSessionDir(sessionId);
   if (!fs.existsSync(sessionDir)) return false;
+  if (albumSharing.needsSource(sessionId, getDataDir(sessionId, "photos"))) throw Object.assign(new Error("学会アルバム共有待ちの写真があります"), {statusCode:409});
 
   fs.rmSync(sessionDir, { recursive: true, force: true });
   return true;
@@ -562,7 +578,7 @@ function cleanupExpiredSessions() {
       continue;
     }
 
-    if (now - stat.mtimeMs > sessionTtlMs) {
+    if (now - stat.mtimeMs > sessionTtlMs && !albumSharing.needsSource(entry.name, getDataDir(entry.name, "photos"))) {
       fs.rmSync(sessionDir, { recursive: true, force: true });
       notifySession(entry.name, {
         type: "session-deleted",
@@ -637,6 +653,8 @@ wss.on("connection", (ws, req) => {
     console.log(`receiver connected: ${sessionId}`);
   }
 
+  notifyPhotographerPresence(sessionId);
+
   ws.on("message", (message) => {
     if (role === "receiver") {
       try {
@@ -676,6 +694,7 @@ wss.on("connection", (ws, req) => {
       console.log(`receiver disconnected: ${sessionId}`);
     }
 
+    notifyPhotographerPresence(sessionId);
     cleanupSession(sessionId);
   });
 
@@ -696,6 +715,8 @@ sessionWss.on("connection", (ws, req) => {
 
   const session = getOrCreateSession(sessionId);
   session.watchers.add(ws);
+  if (url.searchParams.get("role") === "photographer") session.photographers.add(ws);
+  notifyPhotographerPresence(sessionId);
   sendJson(ws, {
     type: "connected",
     sessionId,
@@ -706,11 +727,14 @@ sessionWss.on("connection", (ws, req) => {
       type: "session-ended",
       sessionId,
       endedAt: lifecycle.endedAt,
+      deliveryStatus: lifecycle.deliveryStatus || "sending",
     });
   }
 
   ws.on("close", () => {
     session.watchers.delete(ws);
+    session.photographers.delete(ws);
+    notifyPhotographerPresence(sessionId);
     cleanupSession(sessionId);
   });
 
@@ -1100,12 +1124,27 @@ app.get("/api/photos", (req, res) => {
     })),
   ]
     .sort((a, b) => b.mtimeMs - a.mtimeMs)
-    .map(({ filename, url }) => ({ filename, url }));
+    .map(({ filename, url }) => ({ filename, url, albumShareStatus: albumSharing.status(sessionId, filename) }));
 
   res.json({
     success: true,
     files,
   });
+});
+
+app.get("/api/album-sharing", (req, res) => {
+  const sessionId = safeSessionId(req.query.sessionId, "");
+  res.json({ ...albumSharing.policy(), consent: albumSharing.store.data.sessions[sessionId]?.consent?.agreed ?? null });
+});
+app.post("/api/session/:sessionId/album-consent", (req, res, next) => {
+  try {
+    const sessionId = safeSessionId(req.params.sessionId, "");
+    if (!sessionId) return res.sendStatus(400);
+    const current = albumSharing.store.data.sessions[sessionId]?.consent;
+    if (!current && ["photos", "drafts"].some(type => listFiles(getDataDir(sessionId,type)).length)) return res.status(409).json({success:false,error:"共有設定は撮影前に選んでください"});
+    const consent = albumSharing.consent(sessionId, req.body.agreed, req.body.version);
+    res.json({ success:true, agreed:consent.agreed });
+  } catch (error) { next(error); }
 });
 
 // Serve the exact crop used for guide generation, independently of the active session.
@@ -1436,6 +1475,7 @@ app.post("/api/session/:sessionId/end", (req, res) => {
     ? existing
     : {
         status: "ended",
+        deliveryStatus: "sending",
         endedAt: new Date().toISOString(),
       };
 
@@ -1444,6 +1484,7 @@ app.post("/api/session/:sessionId/end", (req, res) => {
     type: "session-ended",
     sessionId,
     endedAt: lifecycle.endedAt,
+    deliveryStatus: lifecycle.deliveryStatus || "sending",
   });
 
   res.json({
@@ -1451,6 +1492,21 @@ app.post("/api/session/:sessionId/end", (req, res) => {
     sessionId,
     ...lifecycle,
   });
+});
+
+// Delivery progress persists so reconnecting subjects see the current state.
+app.post("/api/session/:sessionId/delivery", (req, res) => {
+  const sessionId = safeSessionId(req.params.sessionId, "");
+  const deliveryStatus = req.body.status;
+  if (!sessionId || !["sending", "complete", "failed"].includes(deliveryStatus)) return res.sendStatus(400);
+  const lifecyclePath = getSessionLifecyclePath(sessionId);
+  const existing = readJsonFile(lifecyclePath);
+  if (existing?.status !== "ended") return res.sendStatus(409);
+  // A delayed duplicate notification must not undo successful delivery.
+  const lifecycle = { ...existing, deliveryStatus: existing.deliveryStatus === "complete" ? "complete" : deliveryStatus };
+  writeJsonFile(lifecyclePath, lifecycle);
+  notifySession(sessionId, { type: "photo-delivery", sessionId, deliveryStatus: lifecycle.deliveryStatus });
+  res.json({ success: true, deliveryStatus: lifecycle.deliveryStatus });
 });
 
 // 動作確認用
@@ -1485,6 +1541,12 @@ app.use((error, req, res, next) => {
 });
 
 server.listen(port, host, () => {
+  const shareTick = async () => {
+    try { albumSharing.scan(getSessionDir); await albumSharing.tick(); }
+    catch { console.error("学会アルバムへの送信処理を確認してください"); }
+  };
+  void shareTick();
+  setInterval(shareTick, 5000).unref();
   cleanupExpiredSessions();
   setInterval(cleanupExpiredSessions, cleanupIntervalMs).unref();
 

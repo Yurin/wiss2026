@@ -82,7 +82,7 @@ async function run() {
   const sessionId = `flow-${randomUUID()}`;
   const server = spawn(process.execPath, ["server.js"], {
     cwd: backendDir,
-    env: { ...process.env, WISS_PYTHON: python, WISS_DATA_DIR: dataRoot, HOST: "127.0.0.1", PORT: String(port) },
+    env: { ...process.env, WISS_PYTHON: python, WISS_DATA_DIR: dataRoot, IMMICH_ENABLED: "false", IMMICH_DELIVERY_MODE: "hold", IMMICH_ALBUM_ID: "11111111-1111-4111-8111-111111111111", IMMICH_API_KEY: "test-only", HOST: "127.0.0.1", PORT: String(port) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let serverError = "";
@@ -95,6 +95,14 @@ async function run() {
   const sockets = [];
   try {
     await waitForServer(baseUrl);
+    const policy = await (await fetch(`${baseUrl}/api/album-sharing?sessionId=${sessionId}`)).json();
+    assert.equal(policy.consent, null);
+    assert.equal(policy.ready, false);
+    assert.equal(Object.hasOwn(policy, "apiKey"), false);
+    const consent = await fetch(`${baseUrl}/api/session/${sessionId}/album-consent`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agreed:true,version:policy.version})});
+    assert.equal(consent.status,200);
+    const chosen = await (await fetch(`${baseUrl}/api/album-sharing?sessionId=${sessionId}`)).json();
+    assert.equal(chosen.consent,true);
     for (const route of ["/api/experiments/sessions", "/api/flow/start", "/api/research/plans/validation"]) {
       assert.equal((await fetch(baseUrl + route, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 404);
     }
@@ -118,8 +126,14 @@ async function run() {
 
     const watcher = await openSocket(`${wsBaseUrl}/ws/session?sessionId=${sessionId}`);
     const receiver = await openSocket(`${wsBaseUrl}/ws/video?sessionId=${sessionId}&role=receiver`);
+    const presence = waitForMessage(receiver, value => value?.type === "photographer-state" && value.joined && !value.streaming);
+    const photographer = await openSocket(`${wsBaseUrl}/ws/session?sessionId=${sessionId}&role=photographer`);
+    sockets.push(photographer);
+    await presence;
+    const streaming = waitForMessage(receiver, value => value?.type === "photographer-state" && value.streaming);
     const sender = await openSocket(`${wsBaseUrl}/ws/video?sessionId=${sessionId}&role=sender`);
     sockets.push(watcher, receiver, sender);
+    await streaming;
 
     const frame = Buffer.from("same-session-video-frame");
     const receivedFrame = waitForMessage(
@@ -164,7 +178,16 @@ async function run() {
     );
     const endResponse = await fetch(`${baseUrl}/api/session/${sessionId}/end`, { method: "POST" });
     assert.equal(endResponse.ok, true, await endResponse.text());
-    await sessionEnded;
+    const ended = await sessionEnded;
+    assert.equal(ended.deliveryStatus, "sending");
+    for (const status of ["failed", "sending", "complete"]) {
+      const event = waitForMessage(watcher, value => value?.type === "photo-delivery" && value.deliveryStatus === status);
+      const response = await fetch(`${baseUrl}/api/session/${sessionId}/delivery`, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({status}) });
+      assert.equal(response.status, 200);
+      await event;
+    }
+    const duplicate = await fetch(`${baseUrl}/api/session/${sessionId}/delivery`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status:"failed"})});
+    assert.equal((await duplicate.json()).deliveryStatus, "complete");
 
     const reconnectedWatcher = new WebSocket(`${wsBaseUrl}/ws/session?sessionId=${sessionId}`);
     sockets.push(reconnectedWatcher);
@@ -176,8 +199,15 @@ async function run() {
       reconnectedWatcher.once("open", resolve);
       reconnectedWatcher.once("error", reject);
     });
-    await replayedEnd;
+    assert.equal((await replayedEnd).deliveryStatus, "complete");
 
+    let queued = false;
+    for (let attempt = 0; attempt < 70; attempt++) {
+      const state = JSON.parse(fs.readFileSync(path.join(dataRoot,"album-sharing/state.json")));
+      if (Object.keys(state.jobs).length) { queued = true; break; }
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    assert.equal(queued,true,"ended, consented photos are automatically queued while destination is on hold");
     console.log("session flow passed: video relay, guide update, end notification, reconnect replay");
   } finally {
     fs.rmSync(referenceJson, { force: true });

@@ -166,6 +166,15 @@ struct PhotosListResponse: Decodable {
 struct PhotoFile: Decodable {
     let filename: String
     let url: String
+    var albumShareStatus: String? = nil
+}
+
+struct AlbumSharingPolicy: Decodable {
+    let version: String
+    let text: String
+    let accepting: Bool
+    let ready: Bool
+    let consent: Bool?
 }
 
 struct GuidanceProgress: Codable {
@@ -602,6 +611,29 @@ final class SessionAPI {
         }
     }
 
+    func albumSharingPolicy(sessionId: String) async throws -> AlbumSharingPolicy {
+        var components = URLComponents(url: baseURL.appendingPathComponent("api/album-sharing"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "sessionId", value: sessionId)]
+        let url = components.url!
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(AlbumSharingPolicy.self, from: data)
+    }
+
+    func setAlbumConsent(sessionId: String, agreed: Bool, version: String) async throws {
+        let url = baseURL.appendingPathComponent("api/session/\(sessionId)/album-consent")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["agreed": agreed, "version": version])
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let response = response as? HTTPURLResponse, (200...299).contains(response.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+    }
+
     func fetchPhotos(sessionId: String) async throws -> [PhotoFile] {
         guard let url = URL(string: "api/photos?sessionId=\(sessionId)", relativeTo: baseURL) else {
             throw SessionAPIError.invalidURL
@@ -620,7 +652,7 @@ final class SessionAPI {
                 return file
             }
 
-            return PhotoFile(filename: file.filename, url: absoluteURL)
+            return PhotoFile(filename: file.filename, url: absoluteURL, albumShareStatus: file.albumShareStatus)
         }
     }
 }

@@ -10,17 +10,19 @@ assert.ok(!/clearBtn|deleteSessionBtn/.test(source));
 const ending = source.slice(source.indexOf('function showThankYouPage('), source.indexOf('document.addEventListener("visibilitychange"'));
 async function scenario({ count = 2, fail = false, inFlight = false } = {}) {
   const elements = {};
-  for (const name of ['capturePanel', 'galleryPanel', 'photoPreviewOverlay', 'postSendDialog', 'thankYouPanel', 'sessionEndMessage', 'retryEndSendBtn', 'captureBtn', 'shareLiveBtn', 'endCaptureBtn', 'sendBtn']) {
+  for (const name of ['capturePanel', 'galleryPanel', 'photoPreviewOverlay', 'thankYouPanel', 'sessionEndMessage', 'retryEndSendBtn', 'captureBtn', 'endCaptureBtn']) {
     elements[name] = { hidden: false, addEventListener(type, callback) { this.click = callback; } };
   }
   let sends = 0, stopped = 0;
+  const deliveryStates = [];
   const context = vm.createContext({ ...elements, document: { getElementById: () => ({}) },
-    sessionEndRequested: false, pendingPostSendResolve: null,
+    sessionEndRequested: false,
     photos: Array(count).fill({}), activePhotoSendPromise: null,
     stopLiveShare() { stopped++; }, currentStream: { getTracks: () => [{ stop() { stopped++; } }] },
     showSupportMessage() {},
-    async sendCapturedPhotos(options) {
-      assert.equal(options.promptAfterSend, false);
+    async notifySessionEnd() {},
+    async updateDeliveryStatus(status) { deliveryStates.push(status); },
+    async sendCapturedPhotos() {
       sends++;
       if (fail) return false;
       context.photos = [];
@@ -36,6 +38,7 @@ async function scenario({ count = 2, fail = false, inFlight = false } = {}) {
   assert.equal(stopped, 2);
   assert.equal(sends, count && !inFlight ? 1 : 0);
   assert.equal(context.retryEndSendBtn.hidden, !fail);
+  assert.equal(deliveryStates.at(-1), fail ? "failed" : "complete");
   await context.handleSessionEnded();
   assert.equal(stopped, 2, 'double-click must not repeat ending');
   if (fail) {
@@ -44,6 +47,7 @@ async function scenario({ count = 2, fail = false, inFlight = false } = {}) {
     await context.retryEndSendBtn.click();
     assert.equal(context.photos.length, 0);
     assert.equal(context.retryEndSendBtn.hidden, true);
+    assert.deepEqual(deliveryStates, ['failed', 'sending', 'complete']);
   }
 }
 (async () => {

@@ -13,11 +13,16 @@
   <main class="app">
     <div class="view-container">
       <section id="capturePanel" class="panel capture-panel">
+        <div class="capture-instruction" role="status" aria-live="polite">
+          <strong id="captureStepTitle">カメラの使用を許可してください</strong>
+          <p id="captureStepMessage">許可すると映像が被写体に自動で共有されます。</p>
+        </div>
         <section class="camera-container">
           <div class="camera-stage">
             <video id="video" autoplay playsinline muted></video>
             <img id="guide" alt="撮影ガイド" hidden />
             <div id="gridOverlay" class="grid-overlay" aria-hidden="true"></div>
+            <img id="referenceThumbnail" class="reference-thumbnail" alt="お手本写真（3:4）" hidden />
             <div class="button-area camera-overlay">
               <button id="captureBtn" class="capture-btn" aria-label="撮影"></button>
               <span id="photoCount" class="photo-count">0枚</span>
@@ -26,10 +31,8 @@
 
           <div class="top-bar">
             <div class="status" role="status" aria-live="polite" hidden>接続準備中</div>
-            <img id="referenceThumbnail" class="reference-thumbnail" alt="お手本写真（3:4）" hidden />
             <div class="top-actions">
               <button id="toggleGridBtn" class="action-btn icon-toggle-btn" aria-label="グリッド線を消す" title="グリッド線を消す">▦</button>
-              <button id="toggleGuideBtn" class="action-btn guide-control" hidden>ガイドON/OFF</button>
             </div>
           </div>
         </section>
@@ -57,6 +60,9 @@
           </section>
 
 
+          <details class="guide-adjustments">
+            <summary>ガイド調整</summary>
+            <button id="toggleGuideBtn" class="action-btn guide-control" hidden>ガイドON/OFF</button>
           <label class="slider-area guide-control" hidden>
             ガイド透過度
             <input
@@ -68,11 +74,10 @@
               value="0.5"
             />
           </label>
+          </details>
 
           <div class="action-buttons">
-            <button id="shareLiveBtn" class="action-btn send-btn">ライブ共有</button>
-            <button id="sendBtn" class="action-btn send-btn">送信</button>
-            <button id="endCaptureBtn" class="action-btn secondary-btn">撮影をやめる</button>
+            <button id="endCaptureBtn" class="action-btn secondary-btn">撮影を終了して写真を送る</button>
           </div>
 
           <button id="viewGalleryBtn" class="action-btn secondary-btn">撮影済み写真はありません</button>
@@ -117,17 +122,6 @@
     <div id="photoPreviewOverlay" class="photo-preview-overlay" hidden>
       <button id="closePreviewBtn" class="preview-close" type="button" aria-label="写真プレビューを閉じる">×</button>
       <img id="previewImage" alt="写真プレビュー" />
-    </div>
-
-    <div id="postSendDialog" class="post-send-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="postSendTitle">
-      <div class="post-send-card">
-        <div id="postSendTitle" class="post-send-title">写真を送信しました</div>
-        <p class="post-send-message">このまま撮影を続けますか？</p>
-        <div class="post-send-actions">
-          <button id="continueCaptureBtn" type="button" class="action-btn send-btn">続ける</button>
-          <button id="finishCaptureBtn" type="button" class="action-btn secondary-btn">終了する</button>
-        </div>
-      </div>
     </div>
 
     <canvas id="canvas"></canvas>

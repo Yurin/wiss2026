@@ -1,6 +1,6 @@
 # WISS Challenge 2026 当日版
 
-WISS Pairは `syuron_test` の通常撮影UI・ガイド生成・解析を復元し、ユーザ実験の開始・条件割当・アンケート・研究ログを除去した版です。Pairの現行仕様と起動・更新手順は [WISS-Pair/README.md](WISS-Pair/README.md) を参照してください。Pairの既定URLは `https://photo-interface.com:8443`。以下の `/api/wiss`・公式Immich共有・運営画面に関する旧Pair記述は適用されません。Togetherは従来どおりです。
+WISS Pairは `syuron_test` の通常撮影UI・ガイド生成・解析を復元し、ユーザ実験の開始・条件割当・アンケート・研究ログを除去した版です。Pairの現行仕様と起動・更新手順は [WISS-Pair/README.md](WISS-Pair/README.md) を参照してください。Pairの既定URLは `https://photo-interface.com:8443`。以下の `/api/wiss`・運営画面に関する旧Pair記述は適用されません。Pairの学会アルバム共有は撮影前の同意による終了時自動共有です。Togetherは従来どおりです。
 
 1対1（縦3:4）と1対N（横4:3、被写体最大6人）の協調撮影。端末への保存と公式Immich共有は別操作です。このリポジトリには当日版のみを収録しています。研究版の参照元は含みません。
 

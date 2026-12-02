@@ -1,9 +1,19 @@
 import Foundation
 
-/// Tracks removals from this device's inbox without deleting shared research records.
+/// Tracks removals from this device's inbox without deleting server photos.
 enum ReceivedPhotoInbox {
     private static func key(for sessionId: String) -> String {
         "ReceivedPhotoInbox.removed:\(sessionId)"
+    }
+
+    static func savedURLs(sessionId: String) -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: "ReceivedPhotoInbox.saved:\(sessionId)") ?? [])
+    }
+
+    static func markSaved(_ photos: [PhotoFile], sessionId: String) {
+        var saved = savedURLs(sessionId: sessionId)
+        saved.formUnion(photos.map(\.url))
+        UserDefaults.standard.set(saved.sorted(), forKey: "ReceivedPhotoInbox.saved:\(sessionId)")
     }
 
     static func visible(_ photos: [PhotoFile], sessionId: String, defaults: UserDefaults = .standard) -> [PhotoFile] {

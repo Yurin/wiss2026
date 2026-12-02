@@ -13,7 +13,7 @@ async function run() {
   const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1],element()]));
   const selectors = new Map();
   const controls = [element(),element()];
-  const calls = [], errors = [];
+  const calls = [], errors = [], requests = [];
   class Socket {static OPEN=1;static CONNECTING=0;constructor(url){calls.push(url);this.readyState=1;}addEventListener(){}send(){}close(){}}
   const context = vm.createContext({
     document: {getElementById:id=>elements.get(id) || null,querySelector:q=>{if(!selectors.has(q))selectors.set(q,element());return selectors.get(q);},querySelectorAll:()=>controls,createElement:element,addEventListener(){},visibilityState:'visible'},
@@ -21,7 +21,7 @@ async function run() {
     navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[]})}},
     localStorage:{getItem:()=>null,setItem(){}},WebSocket:Socket,URL,URLSearchParams,AbortController,
     console:{log(){},info(){},warn(){},error:e=>errors.push(String(e))},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},
-    fetch:async(url)=>{calls.push(url);return {ok:true,json:async()=>({success:true,files:[],guide:null})};},
+    fetch:async(url, options)=>{calls.push(url);requests.push({url,options});return {ok:true,json:async()=>({success:true,files:[],guide:null})};},
   });
   vm.runInContext(source,context);
   await new Promise(resolve=>setImmediate(resolve));
@@ -31,8 +31,21 @@ async function run() {
   assert.equal(elements.get('capturePanel').hidden,false);
   assert.ok(elements.get('video').srcObject);
   assert.ok(calls.some(url=>url.includes('/ws/session')));
+  assert.ok(calls.some(url=>url.includes('/ws/video') && url.includes('role=sender')), 'live sharing starts automatically');
+  assert.ok(!elements.has('shareLiveBtn'));
+  assert.ok(!elements.has('sendBtn'));
   assert.ok(calls.every(url=>!/(experiments|research|participant)/.test(url)));
   assert.ok(controls.every(e=>e.hidden===false));
-  console.log('photographer startup passed: QR session, camera request, controls, no experiment API');
+  assert.ok(!requests.some(r=>r.url.endsWith('/photos/share')), 'no final photo delivery during capture');
+  vm.runInContext('photos = [{draftStatus:"ready", draftPhotoId:"first.jpg"}, {draftStatus:"ready", draftPhotoId:"second.jpg"}]', context);
+  await context.handleSessionEnded();
+  const delivery = requests.find(r=>r.url.endsWith('/photos/share'));
+  assert.ok(delivery, 'ending delivers photos');
+  assert.ok(requests.findIndex(r=>r.url.endsWith('/end')) < requests.indexOf(delivery));
+  assert.equal(JSON.parse(requests.filter(r=>r.url.endsWith('/delivery')).at(-1).options.body).status, 'complete');
+  assert.deepEqual(JSON.parse(delivery.options.body).photoIds,['first.jpg','second.jpg']);
+  assert.equal(vm.runInContext('photos.length',context),0);
+  assert.equal(elements.get('thankYouPanel').hidden,false);
+  console.log('photographer startup/end passed: auto live sharing, no send buttons, all photos delivered at end');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

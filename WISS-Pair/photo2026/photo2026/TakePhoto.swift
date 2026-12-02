@@ -4,6 +4,7 @@ import CoreImage.CIFilterBuiltins
 import UIKit
 
 enum TakePhotoPhase {
+    case sharingChoice
     case qrAndPreview
     case receivingPhoto
     case receivedPhoto
@@ -54,8 +55,16 @@ struct TakePhoto: View {
     let selectedGuides: [GuideItem]
     let roleGuidanceUpdate: RoleGuidanceUpdate?
 
-    @State private var phase: TakePhotoPhase = .qrAndPreview
+    @State private var phase: TakePhotoPhase = .sharingChoice
+    @State private var albumPolicy: AlbumSharingPolicy?
+    @State private var albumAgreed = false
+    @State private var isChoosingSharing = false
+    @State private var albumChoiceError: String?
+    @State private var isVisible = false
     @State private var displayMode: SessionDisplayMode = .qr
+    @State private var hasReceivedFirstFrame = false
+    @State private var photographerJoined = false
+    @State private var showGuideAdjustments = false
 
     @State private var currentGuideIndex: Int = 0
     @State private var subjectGuideType: GuideType = .silhouette
@@ -122,6 +131,8 @@ struct TakePhoto: View {
                 .ignoresSafeArea()
 
             switch phase {
+            case .sharingChoice:
+                albumChoiceView
             case .qrAndPreview:
                 qrAndPreviewView
             case .receivingPhoto:
@@ -131,9 +142,11 @@ struct TakePhoto: View {
             }
         }
         .onAppear {
+            isVisible = true
             startSession()
         }
         .onDisappear {
+            isVisible = false
             disconnectWebSocket()
         }
         .onChange(of: photographerGuideType) { _, _ in
@@ -153,23 +166,90 @@ struct TakePhoto: View {
 // MARK: - Views
 private extension TakePhoto {
 
+    var albumChoiceView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("撮影前に、写真の共有を選ぶ")
+                    .font(.title2.bold())
+                Text("写真は撮影後に端末へ保存できます。学会アルバムへの共有は任意です。")
+                if let policy = albumPolicy {
+                    Text(policy.text).font(.body)
+                    if !policy.ready && policy.accepting {
+                        Text("接続先の準備が整うまでは共有待ちとして保管されます。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Button {
+                        Task { await chooseAlbumSharing(true) }
+                    } label: {
+                        Text("同意して、終了時にすべて共有する")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(AppPrimaryButtonStyle())
+                    .disabled(isChoosingSharing || !policy.accepting)
+                    Button {
+                        Task { await chooseAlbumSharing(false) }
+                    } label: {
+                        Text("共有せずに撮影する（端末保存のみ）")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(AppSecondaryButtonStyle())
+                    .disabled(isChoosingSharing)
+                } else if albumChoiceError == nil {
+                    ProgressView("共有設定を確認しています")
+                }
+                if isChoosingSharing { ProgressView("設定しています") }
+                if let albumChoiceError {
+                    Text(albumChoiceError).foregroundStyle(.red)
+                    Button("接続を確認してやり直す") { Task { await prepareAlbumChoice() } }
+                }
+            }
+            .padding(24)
+            .padding(.bottom, 90)
+        }
+    }
+
+    var captureStepMessage: String {
+        if displayMode == .qr && hasReceivedFirstFrame {
+            return "撮影者にQRを読み取り直してもらい、接続後に「カメラ映像に戻る」を押してください。"
+        }
+        if connectionState == .disconnected || connectionState == .reconnecting {
+            return "接続を確認しています。つながらない場合は撮影者にQRを読み取り直してもらってください。"
+        }
+        if hasReceivedFirstFrame && remoteImage != nil {
+            return "お手本を見ながらポーズを合わせましょう。シャッターは撮影者が押します。"
+        }
+        if photographerJoined {
+            return "撮影者が参加しました。撮影者のカメラ映像を待っています。"
+        }
+        return hasReceivedFirstFrame ? "撮影者の再接続を待っています。" : "撮影する人にQRを読み取ってもらってください。"
+    }
+
     var qrAndPreviewView: some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 16) {
-                    Text("PHOTO SESSION")
-                        .font(.headline.weight(.black))
-                        .tracking(1.2)
-                        .padding(.top, 12)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(hasReceivedFirstFrame ? "ふたりで撮影" : "撮影者をつなぐ")
+                            .font(.title2.bold())
+                        Text(albumAgreed ? "学会アルバム：終了時に自動共有" : "学会アルバム：共有しない")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(captureStepMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(AppStyle.secondaryText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
 
-
-
-                Picker("表示", selection: $displayMode) {
-                    Text("QR").tag(SessionDisplayMode.qr)
-                    Text("映像").tag(SessionDisplayMode.preview)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 20)
+                    if hasReceivedFirstFrame {
+                        Button {
+                            displayMode = displayMode == .qr ? .preview : .qr
+                        } label: {
+                            Label(displayMode == .qr ? "カメラ映像に戻る" : "撮影者をつなぎ直す", systemImage: displayMode == .qr ? "video" : "qrcode")
+                        }
+                        .buttonStyle(AppSecondaryButtonStyle())
+                        .padding(.horizontal, 20)
+                    }
 
                     Group {
                         if displayMode == .qr {
@@ -185,13 +265,22 @@ private extension TakePhoto {
                     subjectGuidancePanel
 
                     if !selectedGuides.isEmpty {
-                        guideControlsPanel
+                        DisclosureGroup(isExpanded: $showGuideAdjustments) {
+                            guideControlsPanel
+                            guideShareButton
+                            if let guideShareMessage {
+                                Text(guideShareMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } label: {
+                            Label("ガイド調整", systemImage: "slider.horizontal.3")
+                                .font(.subheadline.bold())
+                        }
+                        .padding(.horizontal, 20)
                     }
 
                     VStack(spacing: 8) {
-                        Text(connectionState.displayText)
-                            .foregroundColor(connectionState.color)
-                            .bold()
 
                         Button(role: .destructive) {
                             Task { await endSession() }
@@ -200,7 +289,7 @@ private extension TakePhoto {
                                 ProgressView()
                                     .frame(maxWidth: .infinity)
                             } else {
-                                Label("終了", systemImage: "xmark.circle.fill")
+                                Label("撮影を終了して写真を受け取る", systemImage: "xmark.circle.fill")
                                     .frame(maxWidth: .infinity)
                             }
                         }
@@ -468,16 +557,15 @@ private extension TakePhoto {
         VStack(spacing: 20) {
             Spacer()
 
-            Text("相手のカメラで読み取る")
+            Text("撮影する人に読み取ってもらってください")
                 .multilineTextAlignment(.center)
                 .font(.title3.weight(.black))
 
             QRCodeView(text: sessionURLString)
                 .frame(width: 220, height: 220)
 
-            Text(sessionURLString)
+            Text(hasReceivedFirstFrame ? "撮影者の端末でカメラの使用を許可してください。準備できたら上のボタンで映像に戻れます。" : "QRを開いたら、撮影者の端末でカメラの使用を許可してください。映像が届くと自動で切り替わります。")
                 .font(.footnote)
-                .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .foregroundColor(.secondary)
 
@@ -564,22 +652,12 @@ private extension TakePhoto {
                     .stroke(AppStyle.border, lineWidth: 1)
             }
 
-            if !selectedGuides.isEmpty {
-                guideShareButton
-
-                if let guideShareMessage {
-                    Text(guideShareMessage)
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            if isWebSocketConnected {
-                Text("ライブ受信中")
+            if remoteImage != nil {
+                Text("撮影者の映像を表示しています")
                     .font(.subheadline)
                     .foregroundColor(AppStyle.success)
             } else {
-                Text(connectionState.displayText)
+                Text(captureStepMessage)
                     .font(.subheadline)
                     .foregroundColor(connectionState.color)
             }
@@ -778,6 +856,16 @@ private extension TakePhoto {
 // MARK: - Actions
 private extension TakePhoto {
 
+    func receiveFirstFrame(_ image: UIImage) {
+        remoteImage = image
+        photographerJoined = true
+        if !hasReceivedFirstFrame {
+            hasReceivedFirstFrame = true
+            displayMode = .preview
+            previewScrollRequest += 1
+        }
+    }
+
     func startSession() {
         if currentGuideIndex >= selectedGuides.count {
             currentGuideIndex = 0
@@ -793,14 +881,56 @@ private extension TakePhoto {
         connectionState = .connecting
         remoteImage = nil
         displayMode = .qr
+        hasReceivedFirstFrame = false
+        photographerJoined = false
+        showGuideAdjustments = false
         receivedImages = []
         saveErrorMessage = nil
-        phase = .qrAndPreview
+        phase = .sharingChoice
+        albumPolicy = nil
+        albumChoiceError = nil
         showGridOverlay = true
         shouldReconnectWebSocket = true
 
-        connectWebSocket()
+        Task { await prepareAlbumChoice() }
+    }
 
+    @MainActor
+    func prepareAlbumChoice() async {
+        let requestedSession = localSessionID
+        albumChoiceError = nil
+        do {
+            let policy = try await SessionAPI.shared.albumSharingPolicy(sessionId: requestedSession)
+            guard localSessionID == requestedSession, isVisible else { return }
+            albumPolicy = policy
+            if let agreed = policy.consent {
+                albumAgreed = agreed
+                beginCapture()
+            }
+        } catch {
+            albumChoiceError = "サーバーに接続できません。通信状態とサーバーURLを確認してください。"
+        }
+    }
+
+    @MainActor
+    func chooseAlbumSharing(_ agreed: Bool) async {
+        guard let policy = albumPolicy, !isChoosingSharing else { return }
+        let requestedSession = localSessionID
+        isChoosingSharing = true
+        albumChoiceError = nil
+        defer { isChoosingSharing = false }
+        do {
+            try await SessionAPI.shared.setAlbumConsent(sessionId: requestedSession, agreed: agreed, version: policy.version)
+            guard localSessionID == requestedSession, isVisible else { return }
+            albumAgreed = agreed
+            beginCapture()
+        } catch { albumChoiceError = "共有設定を保存できませんでした。接続を確認してやり直してください。" }
+    }
+
+    func beginCapture() {
+        phase = .qrAndPreview
+        connectWebSocket()
+        if photographerGuideImage != nil { Task { await uploadGuideToSession() } }
     }
 
     func connectWebSocket(isReconnect: Bool = false) {
@@ -890,7 +1020,7 @@ private extension TakePhoto {
                     if let image = UIImage(data: data) {
                         DispatchQueue.main.async {
                             guard self.wsTask === task else { return }
-                            self.remoteImage = image
+                            self.receiveFirstFrame(image)
                         }
                         imageProcessed = true
                     } else {
@@ -898,11 +1028,20 @@ private extension TakePhoto {
                     }
 
                 case .string(let text):
+                    if let json = text.data(using: .utf8),
+                       let state = try? JSONDecoder().decode(PhotographerPresence.self, from: json),
+                       state.type == "photographer-state" {
+                        DispatchQueue.main.async {
+                            guard self.wsTask === task else { return }
+                            self.photographerJoined = state.joined
+                            if !state.streaming { self.remoteImage = nil }
+                        }
+                    }
                     if let data = Data(base64Encoded: text),
                        let image = UIImage(data: data) {
                         DispatchQueue.main.async {
                             guard self.wsTask === task else { return }
-                            self.remoteImage = image
+                            self.receiveFirstFrame(image)
                         }
                         imageProcessed = true
                     }
@@ -962,7 +1101,6 @@ private extension TakePhoto {
             if let url = url {
                 guideShareMessage = "ガイドを共有しました。"
                 print("Guide URL: \(url)")
-                displayMode = .preview
                 sendGuideTransform()
                 previewScrollRequest += 1
 
@@ -1180,4 +1318,10 @@ struct CameraGridOverlay: View {
         selectedGuides: [],
         roleGuidanceUpdate: nil
     )
+}
+
+private struct PhotographerPresence: Decodable {
+    let type: String
+    let joined: Bool
+    let streaming: Bool
 }

@@ -6,6 +6,7 @@ import UIKit
 struct ReceivedPhotosView: View {
     @Binding var sessionId: String
     let refreshRequest: Int
+    var deliveryStatus: String = ""
 
     @State private var photos: [PhotoFile] = []
     @State private var isLoading = false
@@ -14,10 +15,23 @@ struct ReceivedPhotosView: View {
     @State private var deletionCandidates: [PhotoFile] = []
     @State private var showDeleteConfirmation = false
     @State private var fetchID = UUID()
+    @State private var savedPhotoURLs: Set<String> = []
+
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if !deliveryStatus.isEmpty {
+                    VStack(spacing: 8) {
+                        if deliveryStatus == "sending" { ProgressView() }
+                        Text(deliveryMessage)
+                            .font(.subheadline.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity)
+                    .background(AppStyle.surface)
+                }
                 if isLoading {
                     Spacer()
                     ProgressView("写真を読み込み中...")
@@ -29,10 +43,10 @@ struct ReceivedPhotosView: View {
                             .font(.system(size: 44))
                             .foregroundColor(AppStyle.secondaryText)
 
-                        Text("受信した写真がありません")
+                        Text(deliveryStatus == "sending" ? "写真の到着を待っています" : "受信一覧に写真はありません")
                             .font(.headline)
 
-                        Text("撮影者から届いた写真がここに表示されます")
+                        Text(deliveryStatus == "sending" ? "撮影者の画面は閉じずにお待ちください。" : "撮影者から届いた写真がここに表示されます")
                             .font(.subheadline)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -82,6 +96,9 @@ struct ReceivedPhotosView: View {
                                         }
                                     }
 
+                                    Text(albumStatusText(photo.albumShareStatus))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                     HStack {
                                         Text(photo.filename)
                                             .font(.caption)
@@ -95,7 +112,7 @@ struct ReceivedPhotosView: View {
                                                 await saveOnePhoto(photo)
                                             }
                                         } label: {
-                                            Text("保存")
+                                            Text(savedPhotoURLs.contains(photo.url) ? "端末に保存済み" : "写真を保存")
                                                 .fontWeight(.semibold)
                                                 .padding(.horizontal, 14)
                                                 .padding(.vertical, 8)
@@ -103,7 +120,7 @@ struct ReceivedPhotosView: View {
                                                 .foregroundColor(.black)
                                                 .clipShape(Capsule())
                                         }
-                                        .disabled(isSaving)
+                                        .disabled(isSaving || savedPhotoURLs.contains(photo.url))
 
                                         Button(role: .destructive) {
                                             deletionCandidates = [photo]
@@ -121,7 +138,7 @@ struct ReceivedPhotosView: View {
                     }
 
                     VStack(spacing: 10) {
-                        Text("保存した写真は受信一覧から自動で削除されます")
+                        Text("学会アルバムへの共有は撮影前の選択に従います。写真は端末にも保存してください。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
 
@@ -147,7 +164,7 @@ struct ReceivedPhotosView: View {
                                         ProgressView()
                                             .tint(AppStyle.primaryText)
                                     }
-                                    Text(isSaving ? "保存中..." : "すべて保存")
+                                    Text(isSaving ? "保存中..." : "すべての写真を保存")
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
@@ -155,7 +172,7 @@ struct ReceivedPhotosView: View {
                                 .foregroundColor(isSaving ? .secondary : .black)
                                 .clipShape(Capsule())
                             }
-                            .disabled(isSaving || photos.isEmpty)
+                            .disabled(isSaving || photos.allSatisfy { savedPhotoURLs.contains($0.url) })
                         }
                         .padding(.horizontal, 16)
                         .padding(.bottom, 10)
@@ -193,8 +210,15 @@ struct ReceivedPhotosView: View {
             } message: {
                 Text("未保存の写真も一覧から消えます。写真アプリに保存済みの写真は残ります。")
             }
-            .task {
+            .task(id: sessionId) {
+                savedPhotoURLs = ReceivedPhotoInbox.savedURLs(sessionId: sessionId)
                 await fetchPhotos()
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(5)) } catch { break }
+                    if photos.contains(where: { !["not-shared", "complete", "attention", "uncertain"].contains($0.albumShareStatus ?? "not-shared") }) {
+                        await fetchPhotos(showLoading: false)
+                    }
+                }
             }
             .refreshable {
                 await fetchPhotos()
@@ -211,7 +235,27 @@ struct ReceivedPhotosView: View {
         }
     }
 
-    private func fetchPhotos() async {
+    private func albumStatusText(_ status: String?) -> String {
+        switch status {
+        case "queued", "pending": return "学会アルバム：共有予約済み"
+        case "uploading", "album-adding", "running": return "学会アルバム：送信中"
+        case "retry", "failed": return "学会アルバム：再送待ち"
+        case "complete", "succeeded": return "学会アルバム：共有済み"
+        case "uncertain", "attention": return "学会アルバム：運営の確認が必要です"
+        default: return "学会アルバム：未共有"
+        }
+    }
+
+    private var deliveryMessage: String {
+        switch deliveryStatus {
+        case "sending": return "写真を受け取っています。このままお待ちください。"
+        case "failed": return "写真の送信が止まっています。撮影者の画面で「写真を再送する」を押してください。"
+        case "complete": return photos.isEmpty ? "写真の受信確認が完了しました。" : "写真が届きました。「写真を保存」で端末に残しましょう。"
+        default: return ""
+        }
+    }
+
+    private func fetchPhotos(showLoading: Bool = true) async {
         let requestedSession = sessionId
         let requestID = UUID()
         fetchID = requestID
@@ -222,8 +266,7 @@ struct ReceivedPhotosView: View {
             return
         }
 
-        isLoading = true
-        message = nil
+        if showLoading { isLoading = true; message = nil }
 
         do {
             let photoFiles = try await SessionAPI.shared.fetchPhotos(sessionId: requestedSession)
@@ -267,8 +310,9 @@ struct ReceivedPhotosView: View {
 
             let image = try await downloadImage(from: url)
             try await saveImageToPhotoLibrary(image)
-            removeFromInbox([photo], for: originalSession)
-            message = "1枚保存し、受信一覧から削除しました"
+            ReceivedPhotoInbox.markSaved([photo], sessionId: originalSession)
+            if sessionId == originalSession { savedPhotoURLs = ReceivedPhotoInbox.savedURLs(sessionId: sessionId) }
+            message = "端末に保存しました。"
         } catch {
             message = "保存に失敗しました: \(error.localizedDescription)"
         }
@@ -279,7 +323,7 @@ struct ReceivedPhotosView: View {
     private func saveAllPhotos() async {
         guard !isSaving, !photos.isEmpty else { return }
         let originalSession = sessionId
-        let photosToSave = photos
+        let photosToSave = photos.filter { !savedPhotoURLs.contains($0.url) }
 
         isSaving = true
         message = nil
@@ -300,8 +344,9 @@ struct ReceivedPhotosView: View {
             }
 
             try await saveImagesToPhotoLibrary(images)
-            removeFromInbox(photosToSave, for: originalSession)
-            message = "\(images.count)枚保存し、受信一覧から削除しました"
+            ReceivedPhotoInbox.markSaved(photosToSave, sessionId: originalSession)
+            if sessionId == originalSession { savedPhotoURLs = ReceivedPhotoInbox.savedURLs(sessionId: sessionId) }
+            message = "\(images.count)枚を端末に保存しました。"
         } catch {
             message = "保存に失敗しました: \(error.localizedDescription)"
         }

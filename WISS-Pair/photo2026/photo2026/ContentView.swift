@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var pendingSelectedGuides: [GuideItem] = []
     @State private var sessionId: String = UUID().uuidString
     @State private var sessionHasEnded = false
+    @State private var photoDeliveryStatus = ""
     @State private var photoRefreshRequest: Int = 0
     @State private var sessionSocketTask: URLSessionWebSocketTask?
     @State private var shouldReconnectSessionSocket = false
@@ -50,6 +51,7 @@ struct ContentView: View {
             disconnectSessionSocket()
         }
         .onChange(of: sessionId) { _, _ in
+            photoDeliveryStatus = ""
             roleGuidanceUpdate = nil
             latestRoleGuidanceCaptureSequence = nil
             latestRoleGuidanceCaptureTimestamp = nil
@@ -97,7 +99,8 @@ struct ContentView: View {
         case .receivedPhotos:
             ReceivedPhotosView(
                 sessionId: $sessionId,
-                refreshRequest: photoRefreshRequest
+                refreshRequest: photoRefreshRequest,
+                deliveryStatus: photoDeliveryStatus
             )
         }
     }
@@ -205,7 +208,15 @@ struct ContentView: View {
         DispatchQueue.main.async {
             guard payload.sessionId == nil || payload.sessionId == sessionId else { return }
 
+            if payload.type == "session-ended" || payload.type == "photo-delivery" {
+                sessionHasEnded = true
+                photoDeliveryStatus = payload.deliveryStatus ?? "sending"
+                selectedIndex = TabbarItem.receivedPhotos.rawValue
+                photoRefreshRequest += 1
+                return
+            }
             if payload.type == "photos-updated" {
+                photoDeliveryStatus = "complete"
                 photoRefreshRequest += 1
                 selectedIndex = TabbarItem.receivedPhotos.rawValue
                 return
@@ -270,6 +281,7 @@ struct ContentView: View {
 }
 
 private struct SessionSocketPayload: Decodable {
+    let deliveryStatus: String?
     let type: String
     let sessionId: String?
 }

@@ -9,9 +9,7 @@ const captureBtn = document.getElementById("captureBtn");
 const canvas = document.getElementById("canvas");
 const thumbnailContainer = document.getElementById("thumbnailContainer");
 const photoCount = document.getElementById("photoCount");
-const sendBtn = document.getElementById("sendBtn");
 const endCaptureBtn = document.getElementById("endCaptureBtn");
-const shareLiveBtn = document.getElementById("shareLiveBtn");
 const viewGalleryBtn = document.getElementById("viewGalleryBtn");
 const closeGalleryBtn = document.getElementById("closeGalleryBtn");
 const gallerySummary = document.getElementById("gallerySummary");
@@ -19,9 +17,6 @@ const galleryEmptyMessage = document.getElementById("galleryEmptyMessage");
 const photoPreviewOverlay = document.getElementById("photoPreviewOverlay");
 const previewImage = document.getElementById("previewImage");
 const closePreviewBtn = document.getElementById("closePreviewBtn");
-const postSendDialog = document.getElementById("postSendDialog");
-const continueCaptureBtn = document.getElementById("continueCaptureBtn");
-const finishCaptureBtn = document.getElementById("finishCaptureBtn");
 const capturePanel = document.getElementById("capturePanel");
 const galleryPanel = document.getElementById("galleryPanel");
 const thankYouPanel = document.getElementById("thankYouPanel");
@@ -91,7 +86,6 @@ let captureSequence = 0;
 let latestDisplayedCaptureSequence = null;
 let sessionEndRequested = false;
 let activePhotoSendPromise = null;
-let pendingPostSendResolve = null;
 const shareCanvas = document.createElement("canvas");
 
 function shortenSessionId(value) {
@@ -379,7 +373,7 @@ function connectSessionSocket(isReconnect = false) {
   sessionSocketClosedByUser = false;
   setConnectionState(isReconnect ? "reconnecting" : "connecting");
 
-  wsSession = new WebSocket(makeWsUrl("/ws/session", { sessionId }));
+  wsSession = new WebSocket(makeWsUrl("/ws/session", { sessionId, role: "photographer" }));
 
   wsSession.addEventListener("open", () => {
     clearError();
@@ -526,7 +520,7 @@ function connectVideoSocket() {
 
     clearError();
     setStatus(`セッション: ${sessionId} - ライブ接続済み`);
-    shareLiveBtn.textContent = "停止";
+    setCaptureStep("準備ができました。写真を撮りましょう", "映像は被写体に共有中です。撮影が終わったら「撮影を終了して写真を送る」を押してください。");
 
     if (liveInterval) {
       clearInterval(liveInterval);
@@ -545,7 +539,7 @@ function connectVideoSocket() {
       return;
     }
 
-    shareLiveBtn.textContent = "再接続中";
+    setCaptureStep("映像をつなぎ直しています", "このページを開いたままお待ちください。");
     showError("ライブ共有の接続が切断されました。再接続を試みます。");
     scheduleVideoReconnect();
   });
@@ -668,24 +662,20 @@ function centeredSourceRect(sourceWidth, sourceHeight, targetAspect) {
   };
 }
 
+function setCaptureStep(title, message) {
+  document.getElementById("captureStepTitle").textContent = title;
+  document.getElementById("captureStepMessage").textContent = message;
+}
+
 function startLiveShare() {
+  if (sessionEndRequested || !video.srcObject) return;
   if (!sessionId) {
-    showActionHint(
-      "『ライブ共有』は、被写体側のセッションにカメラ映像を送るボタンです。まずは被写体側のQRコードからこの画面を開いてください。"
-    );
+    setCaptureStep("被写体のQRを読み取ってください", "被写体側のQRコードからこの画面を開くと、映像共有を開始します。");
+    showActionHint("被写体側のQRコードからこの画面を開いてください。");
     return;
   }
-
-  if (!video.srcObject) {
-    showActionHint(
-      "『ライブ共有』を使うには、まずカメラを起動してください。端末のカメラ権限を許可すると、ここでライブ共有を開始できます。"
-    );
-    return;
-  }
-
   clearError();
   shareActive = true;
-  shareLiveBtn.textContent = "停止";
   connectVideoSocket();
 }
 
@@ -760,31 +750,6 @@ function refreshLatestGuidance() {
   }
 }
 
-function finishCaptureAfterSend() {
-  void handleSessionEnded();
-}
-
-function askPostSendAction() {
-  return new Promise((resolve) => {
-    postSendDialog.hidden = false;
-
-    const cleanup = (action) => {
-      postSendDialog.hidden = true;
-      pendingPostSendResolve = null;
-      continueCaptureBtn.removeEventListener("click", continueHandler);
-      finishCaptureBtn.removeEventListener("click", finishHandler);
-      resolve(action);
-    };
-
-    const continueHandler = () => cleanup("continue");
-    const finishHandler = () => cleanup("finish");
-
-    continueCaptureBtn.addEventListener("click", continueHandler);
-    finishCaptureBtn.addEventListener("click", finishHandler);
-    pendingPostSendResolve = cleanup;
-  });
-}
-
 async function startCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -794,13 +759,20 @@ async function startCamera() {
       audio: false,
     });
 
+    if (sessionEndRequested) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
     currentStream = stream;
     video.srcObject = stream;
+    setCaptureStep("カメラの準備ができました", "被写体へ映像をつないでいます。そのままお待ちください。");
+    startLiveShare();
 
   } catch (error) {
     console.error(error);
+    setCaptureStep("カメラを使用できません", "ブラウザのカメラ権限を許可して、このページを再読み込みしてください。");
     showActionHint(
-      "カメラを起動できませんでした。権限を許可してから、画面上の『ライブ共有』や『撮影』をお試しください。"
+      "カメラを起動できませんでした。権限を許可してから、このページを再読み込みしてください。"
     );
 
   }
@@ -826,18 +798,6 @@ toggleGridBtn.addEventListener("click", () => {
   toggleGridBtn.setAttribute("aria-label", label);
   toggleGridBtn.title = label;
 
-});
-
-shareLiveBtn.addEventListener("click", () => {
-  if (shareActive) {
-    stopLiveShare();
-    shareLiveBtn.textContent = "ライブ共有";
-    setConnectionState(wsSession?.readyState === WebSocket.OPEN ? "connected" : "disconnected");
-
-  } else {
-    startLiveShare();
-
-  }
 });
 
 captureBtn.addEventListener("click", async () => {
@@ -924,7 +884,6 @@ captureBtn.addEventListener("click", async () => {
 
 function updatePhotoCount() {
   photoCount.textContent = `${photos.length}枚`;
-  sendBtn.disabled = photos.length === 0 || !sessionId;
   gallerySummary.textContent = `撮影済み写真 ${photos.length}枚`;
   updateGalleryButton();
   galleryEmptyMessage.hidden = photos.length > 0;
@@ -1250,7 +1209,7 @@ endCaptureBtn.addEventListener("click", () => {
 
 async function waitForDraftUploads(records, label = "送信準備中") {
   let completed = 0;
-  sendBtn.textContent = `${label} (0/${records.length})...`;
+  showSupportMessage(`${label} (0/${records.length})…`, { autoHideMs: 0 });
 
   await Promise.allSettled(
     records.map(async (record) => {
@@ -1258,35 +1217,20 @@ async function waitForDraftUploads(records, label = "送信準備中") {
         await record.uploadPromise;
       } finally {
         completed += 1;
-        sendBtn.textContent = `${label} (${completed}/${records.length})...`;
+        showSupportMessage(`${label} (${completed}/${records.length})…`, { autoHideMs: 0 });
       }
     })
   );
 }
 
-async function sendCapturedPhotos({ promptAfterSend = true } = {}) {
+async function sendCapturedPhotos() {
   if (activePhotoSendPromise) return activePhotoSendPromise;
 
-  if (photos.length === 0) {
-    if (promptAfterSend) {
-      showActionHint(
-        "『送信』は撮影した写真をサーバーに送るボタンです。まず『撮影』で写真を1枚以上保存してください。"
-      );
-    }
-    return !promptAfterSend;
-  }
-  if (!sessionId) {
-    if (promptAfterSend) {
-      showActionHint(
-        "『送信』にはセッションが必要です。被写体側のQRコードからこの画面を開いてください。"
-      );
-    }
-    return false;
-  }
+  if (photos.length === 0) return true;
+  if (!sessionId) return false;
 
   isSendingPhotos = true;
-  sendBtn.disabled = true;
-  sendBtn.textContent = "送信準備中...";
+  showSupportMessage("写真の送信準備中…", { autoHideMs: 0 });
 
   activePhotoSendPromise = (async () => {
     try {
@@ -1304,7 +1248,7 @@ async function sendCapturedPhotos({ promptAfterSend = true } = {}) {
         await waitForDraftUploads(failedDrafts, "失敗した写真を再送中");
       }
 
-      sendBtn.textContent = "送信中...";
+      showSupportMessage("写真を送信中…", { autoHideMs: 0 });
 
       const canPromoteDrafts = recordsToSend.every(
         (record) => record.draftStatus === "ready" && record.draftPhotoId
@@ -1352,23 +1296,12 @@ async function sendCapturedPhotos({ promptAfterSend = true } = {}) {
       }
       clearError();
 
-      let nextAction = "finish";
-      if (promptAfterSend && !sessionEndRequested) {
-        nextAction = await askPostSendAction();
-      }
       // Keep any photos captured while this batch was being sent for the next batch.
       photos = photos.filter((record) => !recordsToSend.includes(record));
       selectedPhotoIndex = null;
       updateThumbnails();
       updatePhotoCount();
 
-      if (promptAfterSend && !sessionEndRequested) {
-        if (nextAction === "finish") {
-          finishCaptureAfterSend();
-        } else {
-          showSupportMessage("送信済み写真をリセットしました。続けて撮影できます。", { autoHideMs: 3000 });
-        }
-      }
       return true;
     } catch (error) {
       console.error(error);
@@ -1377,8 +1310,6 @@ async function sendCapturedPhotos({ promptAfterSend = true } = {}) {
       return false;
     } finally {
       isSendingPhotos = false;
-      sendBtn.disabled = photos.length === 0 || sessionEndRequested;
-      sendBtn.textContent = "送信";
       activePhotoSendPromise = null;
     }
   })();
@@ -1386,11 +1317,28 @@ async function sendCapturedPhotos({ promptAfterSend = true } = {}) {
   return activePhotoSendPromise;
 }
 
+async function updateDeliveryStatus(status) {
+  if (!sessionId) return;
+  try {
+    const response = await fetchWithRetry(`${API_BASE_PATH}/session/${encodeURIComponent(sessionId)}/delivery`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }),
+    }, { timeoutMs: 10000, attempts: 2 });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch (error) { console.error("delivery status update failed", error); }
+}
+
+async function notifySessionEnd() {
+  if (!sessionId) return;
+  try {
+    const response = await fetchWithRetry(`${API_BASE_PATH}/session/${encodeURIComponent(sessionId)}/end`, { method: "POST" }, { timeoutMs: 10000, attempts: 2 });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch (error) { console.error("session end notification failed", error); }
+}
+
 function showThankYouPage(sendFailed = false) {
   capturePanel.hidden = true;
   galleryPanel.hidden = true;
   photoPreviewOverlay.hidden = true;
-  postSendDialog.hidden = true;
   thankYouPanel.hidden = false;
   document.getElementById("sessionEndTitle").textContent = sendFailed
     ? "写真を送信できませんでした"
@@ -1404,30 +1352,31 @@ function showThankYouPage(sendFailed = false) {
 async function handleSessionEnded() {
   if (sessionEndRequested) return;
   sessionEndRequested = true;
-  pendingPostSendResolve?.("finish");
   stopLiveShare();
-  shareLiveBtn.textContent = "ライブ共有";
   currentStream?.getTracks().forEach((track) => track.stop());
   captureBtn.disabled = true;
-  shareLiveBtn.disabled = true;
   endCaptureBtn.disabled = true;
   endCaptureBtn.textContent = "写真を送信中…";
-  sendBtn.disabled = true;
   showSupportMessage("セッションが終了しました。未送信写真を送信しています。", { autoHideMs: 0 });
 
+  await notifySessionEnd();
   let sent = activePhotoSendPromise ? await activePhotoSendPromise : photos.length === 0;
   if (!sent && photos.length > 0) {
-    sent = await sendCapturedPhotos({ promptAfterSend: false });
+    sent = await sendCapturedPhotos();
   } else if (photos.length > 0) {
-    sent = await sendCapturedPhotos({ promptAfterSend: false });
+    sent = await sendCapturedPhotos();
   }
+  await updateDeliveryStatus(sent ? "complete" : "failed");
   showThankYouPage(!sent);
 }
 
 retryEndSendBtn.addEventListener("click", async () => {
   retryEndSendBtn.hidden = true;
   sessionEndMessage.textContent = "写真を再送しています。しばらくお待ちください。";
-  const sent = await sendCapturedPhotos({ promptAfterSend: false });
+  await notifySessionEnd();
+  await updateDeliveryStatus("sending");
+  const sent = await sendCapturedPhotos();
+  await updateDeliveryStatus(sent ? "complete" : "failed");
   showThankYouPage(!sent);
 });
 
@@ -1435,10 +1384,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && shareActive) {
     connectVideoSocket();
   }
-});
-
-sendBtn.addEventListener("click", () => {
-  void sendCapturedPhotos();
 });
 
 window.addEventListener("beforeunload", () => {

@@ -129,14 +129,18 @@ body {
 }
 
 .reference-thumbnail {
-  width: clamp(72px, 22vw, 108px);
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 4;
+  width: clamp(72px, 24%, 108px);
   aspect-ratio: 3 / 4;
   object-fit: cover;
   border: 2px solid rgba(255, 255, 255, 0.9);
   border-radius: 10px;
   background: #171717;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
-  flex: 0 0 auto;
+  pointer-events: none;
 }
 
 .reference-thumbnail[hidden], .status[hidden] {
@@ -803,3 +807,9 @@ textarea:focus-visible, summary:focus-visible {
 #participantError { color: #a83329; }
 #trialReferencePanel { color: var(--ink); margin-bottom: 16px; }
 #trialReferencePanel summary { padding: 12px 0; cursor: pointer; }
+
+.capture-instruction { padding: 16px 20px 4px; color: var(--ink); }
+.capture-instruction strong { font-size: 18px; }
+.capture-instruction p { margin: 6px 0; font-size: 14px; line-height: 1.5; }
+.guide-adjustments { margin-bottom: 14px; }
+.guide-adjustments summary { cursor: pointer; padding: 12px 0; font-weight: 700; }
