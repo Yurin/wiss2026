@@ -35,6 +35,31 @@ struct GuideItem: Identifiable, Codable, Hashable {
         }
     }
 
+    // Photographer overlays share the original canvas, so both layers keep
+    // their alignment with the reference photo and the same transform.
+    func photographerGuideUIImage(for type: GuideType) -> UIImage? {
+        guard type == .rectangle else { return guideUIImage(for: type) }
+        let cacheKey = "\(id.uuidString):\(rectangleGuideImagePath ?? ""):\(silhouetteGuideImagePath ?? "")" as NSString
+        if let cached = PhotographerGuideImageCache.images.object(forKey: cacheKey) {
+            return cached
+        }
+        let rectangle = loadImage(from: rectangleGuideImagePath)
+        let silhouette = loadImage(from: silhouetteGuideImagePath)
+        guard let rectangle, let silhouette else {
+            return rectangle ?? silhouette ?? guideUIImage
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = rectangle.scale
+        let image = UIGraphicsImageRenderer(size: rectangle.size, format: format).image { _ in
+            let bounds = CGRect(origin: .zero, size: rectangle.size)
+            silhouette.draw(in: bounds)
+            rectangle.draw(in: bounds)
+        }
+        PhotographerGuideImageCache.images.setObject(image, forKey: cacheKey)
+        return image
+    }
+
     private func loadImage(from relativePath: String?) -> UIImage? {
         guard let relativePath else { return nil }
 
@@ -184,4 +209,12 @@ final class GuideLibraryStore: ObservableObject {
     private var documentsDirectory: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
+}
+
+private enum PhotographerGuideImageCache {
+    static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 8
+        return cache
+    }()
 }

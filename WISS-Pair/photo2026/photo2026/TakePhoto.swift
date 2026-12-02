@@ -123,7 +123,7 @@ struct TakePhoto: View {
     }
 
     private var photographerGuideImage: UIImage? {
-        currentGuide?.guideUIImage(for: photographerGuideType)
+        currentGuide?.photographerGuideUIImage(for: photographerGuideType)
     }
 
     var body: some View {
@@ -469,7 +469,7 @@ private extension TakePhoto {
 
                 Picker("撮影者へ送るガイド", selection: $photographerGuideType) {
                     ForEach(GuideType.allCases) { type in
-                        Text(type.displayName).tag(type)
+                        Text(type == .rectangle ? "人物枠＋シルエット" : type.displayName).tag(type)
                     }
                 }
                 .pickerStyle(.menu)
