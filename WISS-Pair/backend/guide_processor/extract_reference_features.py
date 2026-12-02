@@ -45,11 +45,13 @@ def main():
         args.height,
         crop_rect=crop_rect_from_args(args),
     )
-    features = extract_composition_features(image)
+    features = extract_composition_features(image, reference=True)
 
     reference_guide = {
         "schemaVersion": "1.0",
         "analysisMode": "composition",
+        "compositionVersion": 2,
+        "referencePersonSelected": features.get("referencePersonSelected", False),
         "kind": "ReferenceGuide",
         "guideId": args.guide_id,
         "referencePhotoId": args.reference_photo_id,

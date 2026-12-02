@@ -8,13 +8,13 @@ CONFIG = {"version": "composition-v1", "minConfidence": 0.3,
 
 
 def analyze_composition(reference, observation):
-    def valid(f):
+    def valid(f, is_reference=False):
         b = f.get("personBox") or {}
-        return (f.get("source") != "fallback-template" and f.get("personCount", 1) == 1
+        return (f.get("source") != "fallback-template" and (f.get("personCount", 1) == 1 or (is_reference and f.get("referencePersonSelected") is True))
                 and f.get("confidence", 0) >= CONFIG["minConfidence"]
                 and all(isinstance(b.get(k), (int, float)) and math.isfinite(b[k]) for k in ("x", "y", "width", "height"))
                 and b["width"] > 0 and b["height"] > 0)
-    known = valid(reference) and valid(observation)
+    known = valid(reference, True) and valid(observation)
     candidates = []
     errors = {"centerError": None, "scaleError": None, "marginError": None, "poseError": None, "totalError": None}
     if known:
@@ -37,7 +37,7 @@ def analyze_composition(reference, observation):
         errors.update(centerError=center, scaleError=abs(size), marginError=max(abs(om[k]-rm[k]) for k in rm))
         errors["totalError"] = (center/.06 + abs(size)/.10 + errors["marginError"]/.06)/3
     else:
-        message = "お手本で人物を1人検出できません。人物がはっきり写ったお手本を選んでください" if not valid(reference) else "人物を1人、はっきり画面に収めて再撮影してください"
+        message = "お手本で人物を1人検出できません。人物がはっきり写ったお手本を選んでください" if not valid(reference, True) else "人物を1人、はっきり画面に収めて再撮影してください"
         candidates.append(candidate("photographer", "composition_position", "person", None, None, .06, message, CONFIG))
     candidates.sort(key=lambda c: (-(c["priorityScore"] or 0), c["candidateId"]))
     selected = [c for c in candidates if not c["isResolved"]][:1]
@@ -46,4 +46,4 @@ def analyze_composition(reference, observation):
             "guidanceConfig": CONFIG, "readyThresholds": CONFIG["thresholds"],
             "guidanceCandidates": candidates, "selectedGuidance": selected,
             "photographerGuidance": selected, "subjectGuidance": [], "alignmentError": errors,
-            "ready": {"framingReady": ready, "captureReady": ready, "guideReady": valid(reference)}}
+            "ready": {"framingReady": ready, "captureReady": ready, "guideReady": valid(reference, True)}}

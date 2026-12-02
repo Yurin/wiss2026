@@ -218,7 +218,7 @@ def extract_normalized_person_features(image):
     }
 
 
-def extract_composition_features(image):
+def extract_composition_features(image, reference=False, target_box=None):
     """One small object-detector pass; never infer masks or joint positions."""
     from person_detector import load_model, _person_indices, _box_tuple
     result = {"source": "not-detected", "personCount": 0, "confidence": 0.0,
@@ -229,8 +229,22 @@ def extract_composition_features(image):
         boxes = load_model(task="detect").predict(image, imgsz=640, conf=0.3, classes=[0], verbose=False)[0].boxes
         indices = _person_indices(boxes, 0.3)
         result["personCount"] = len(indices)
-        if len(indices) == 1:
-            index = indices[0]
+        index = indices[0] if len(indices) == 1 else None
+        if reference and len(indices) > 1:
+            from person_detector import _box_iou
+            scored = []
+            for i in indices:
+                box = _box_tuple(boxes, i)
+                score = (_box_iou(box, target_box) if target_box else
+                         max(0, box[2]-box[0])*max(0, box[3]-box[1])*float(boxes.conf[i]))
+                scored.append((score, i))
+            scored.sort(reverse=True)
+            best, second = scored[0][0], scored[1][0]
+            if (target_box and best >= .3 and best-second >= .15) or (not target_box and best > 2*second):
+                index = scored[0][1]
+        if index is not None:
+            if reference:
+                result["referencePersonSelected"] = True
             result["personBox"] = normalize_box(_box_tuple(boxes, index), image.width, image.height)
             result["bodyCenter"] = body_center(result["personBox"])
             result["confidence"] = float(boxes.conf[index])

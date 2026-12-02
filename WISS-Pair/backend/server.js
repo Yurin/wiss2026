@@ -314,6 +314,10 @@ function runLiveFeaturesExtractor(inputPath, outputPath, sessionId, source = "ca
 }
 
 function runRoleGuidance(referencePath, observationPath, outputPath, guideTransform = {}, condition = "B", configPath = guidanceConfigPath) {
+  const reference = readJsonFile(referencePath);
+  const localImage = referencePath.replace(/\.json$/, ".jpg");
+  const canonicalImage = reference?.guideId ? getCanonicalGuideFeaturesPath(reference.guideId).replace(/\.json$/, ".jpg") : localImage;
+  const referenceImage = fs.existsSync(localImage) ? localImage : canonicalImage;
   const scriptPath = path.join(__dirname, "guide_processor", "role_guidance.py");
   const pythonCommand = process.env.WISS_PYTHON || process.env.PYTHON || "python3";
   execFileSync(
@@ -322,6 +326,8 @@ function runRoleGuidance(referencePath, observationPath, outputPath, guideTransf
       scriptPath,
       "--reference",
       referencePath,
+      "--reference-image",
+      referenceImage,
       "--observation",
       observationPath,
       "--output",

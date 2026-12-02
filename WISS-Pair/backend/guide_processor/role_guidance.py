@@ -22,6 +22,7 @@ FACE_KEYS = {"nose", "leftEye", "rightEye", "leftEar", "rightEar"}
 def parse_args():
     parser = argparse.ArgumentParser(description="Compute role-aware guidance from reference/live features.")
     parser.add_argument("--reference", required=True)
+    parser.add_argument("--reference-image")
     parser.add_argument("--observation", required=True)
     parser.add_argument("--output")
     parser.add_argument("--guide-transform")
@@ -242,6 +243,8 @@ def analyze(reference, observation, guide_transform=None, condition="C", config=
 def main():
     args = parse_args()
     reference = load_json(args.reference)
+    from composition_reference import upgrade_reference
+    reference = upgrade_reference(reference, args.reference, args.reference_image)
     observation = load_json(args.observation)
     guide_transform = json.loads(args.guide_transform) if args.guide_transform else {}
     from composition_guidance import analyze_composition
