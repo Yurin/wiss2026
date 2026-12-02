@@ -966,24 +966,9 @@ private extension TakePhoto {
         print("Connecting to WebSocket: \(url.absoluteString)")
         task.resume()
 
-        task.sendPing { error in
-            DispatchQueue.main.async {
-                guard self.wsTask === task else { return }
-
-                if let error {
-                    print("WebSocket ping error: \(error)")
-                    self.connectionState = .disconnected
-                    self.scheduleReconnect()
-                    return
-                }
-
-                self.connectionState = .connected
-                print("WebSocket connected, starting to receive messages")
-                self.sendGuideTransform()
-
-                self.receiveWebSocketMessage(from: task)
-            }
-        }
+        // Start reading immediately: waiting for a ping reply can stall the
+        // receive loop even after the server has accepted this connection.
+        receiveWebSocketMessage(from: task)
     }
 
     func disconnectWebSocket(allowReconnect: Bool = false) {
@@ -1019,6 +1004,13 @@ private extension TakePhoto {
                 }
 
             case .success(let message):
+                DispatchQueue.main.async {
+                    guard self.wsTask === task else { return }
+                    if self.connectionState != .connected {
+                        self.connectionState = .connected
+                        self.sendGuideTransform()
+                    }
+                }
                 var imageProcessed = false
 
                 switch message {

@@ -140,19 +140,8 @@ struct ContentView: View {
         sessionSocketTask = task
         task.resume()
         print("\(isReconnect ? "Reconnecting" : "Connecting") session WebSocket: \(url.absoluteString)")
-        task.sendPing { error in
-            DispatchQueue.main.async {
-                guard sessionSocketTask === task else { return }
-                if let error {
-                    print("session socket connection error: \(error)")
-                    sessionSocketTask = nil
-                    roleGuidanceUpdate = nil
-                    scheduleSessionSocketReconnect()
-                    return
-                }
-                receiveSessionSocketMessage(from: task)
-            }
-        }
+        // Receive the server greeting directly instead of gating reads on ping.
+        receiveSessionSocketMessage(from: task)
     }
 
     func disconnectSessionSocket(allowReconnect: Bool = false) {
