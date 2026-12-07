@@ -2,3 +2,26 @@
 
 /* Same 60vh preview height as WISS Pair; Together remains 4:3. */
 .frame{width:min(100%,80vh);margin-inline:auto}
+
+/* Photographer: landscape camera with controls beside, rather than below, it. */
+@media (orientation: landscape) {
+  .photographer-page header { padding: 6px 16px; }
+  .photographer-page header h1 { font-size: 16px; }
+  .photographer-page main { padding: 8px 12px; max-width: 1600px; }
+  .photographer-page .error:empty { display: none; }
+  .photographer-page .layout { grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; }
+  .photographer-page .capture-card { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 8px; padding: 10px; }
+  .photographer-page .capture-heading { grid-column: 1 / -1; }
+  .photographer-page .capture-heading h2 { margin: 0; font-size: 16px; }
+  .photographer-page .capture-card .frame { width: min(100%, calc((100dvh - 112px) * 4 / 3)); }
+  .photographer-page .capture-actions { flex-direction: column; justify-content: center; gap: 8px; }
+  .photographer-page .capture-actions button { width: 100%; margin: 0; }
+  .photographer-page #capture { min-height: 64px; font-weight: bold; }
+  .photographer-page aside .card { padding: 12px; }
+  .photographer-page dialog { max-height: 94dvh; overflow: auto; }
+  .photographer-page #reviewImage { max-height: 45dvh; }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .photographer-page .layout { grid-template-columns: minmax(0, 1fr); }
+  .photographer-page .capture-card .frame { width: min(100%, calc((100dvh - 100px) * 4 / 3)); }
+}

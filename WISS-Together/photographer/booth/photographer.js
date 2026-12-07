@@ -1,6 +1,13 @@
 import { $, api, element, imageURL, socketUrl, draw43, blobOf, jobText } from './common.js';
 let credentials = JSON.parse(localStorage.getItem('wiss-production-multi-photographer') || 'null');
 let state, ws, stream, draft, uploading = false, previewURL, stopped = false;
+const landscape = window.matchMedia('(orientation: landscape)');
+function updateOrientation() {
+  $('orientationNotice').hidden = landscape.matches;
+  $('capture').disabled = !landscape.matches || !stream || uploading || !state || state.closed || !state.subjects.length;
+}
+landscape.addEventListener('change', updateOrientation);
+updateOrientation();
 const guard = fn => async () => { $('error').textContent = ''; try { await fn(); } catch (e) { $('error').textContent = e.message; } };
 const request = (path = '', opts = {}) => api(`/sessions/${credentials.sessionId}${path}`, { token: credentials.token, ...opts });
 function render(s) {
@@ -23,7 +30,7 @@ function render(s) {
   $('representative').replaceChildren(...s.subjects.map((p, i) => { const o = element('option', `${i + 1}人目`); o.value = p.id; return o; }));
   $('representative').value = s.subjects.some(p => p.id === previous) ? previous : s.representativeId || '';
   $('proposals').textContent = s.proposals.map(p => `${s.subjects.findIndex(x => x.id === p.subjectId) + 1}人目：${p.name} / ${p.kind}`).join('\n') || '被写体からの提案を待っています';
-  $('capture').disabled = !stream || uploading || s.closed || !s.subjects.length;
+  updateOrientation();
   $('photos').replaceChildren(...s.photos.filter(p => p.decision === 'saved' || p.decision === 'draft').map(p => {
     const card = element('div'), img = element('img'); img.className = 'thumb'; img.alt = '撮影写真'; img.src = imageURL(p.imageURL, credentials.token); card.append(img);
     card.append(element('p', p.decision === 'draft' ? '端末へ保存する写真を確認中' : `${p.shareStatus === 'awaiting-consent' ? `公式共有の同意待ち ${p.answeredCount}/${p.consentSubjectCount}` : shareStatusText(p.shareStatus)} · ${jobText(p.jobs)}`, 'status'));
@@ -76,6 +83,7 @@ function review(p) {
   $('reviewError').textContent = ''; $('review').showModal(); render(state);
 }
 $('capture').onclick = guard(async () => {
+  if (!landscape.matches || !stream || uploading || !state || state.closed || !state.subjects.length) return;
   uploading = true; render(state);
   try {
     const c = document.createElement('canvas'); draw43($('video'), c);
