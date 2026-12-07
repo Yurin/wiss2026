@@ -15,10 +15,12 @@
 			<string>WISS session invitation</string>
 		</dict>
 	</array>
+	<key>WISS_PRODUCTION_SERVER_URL</key>
+	<string>https://photo-interface.com</string>
 	<key>API_BASE_URL</key>
-	<string>https://configure-server.invalid</string>
+	<string>https://photo-interface.com</string>
 	<key>WEB_APP_BASE_URL</key>
-	<string>https://configure-server.invalid</string>
+	<string>https://photo-interface.com</string>
 	<key>NSCameraUsageDescription</key>
 	<string>撮影への参加用QRコードを読み取るためにカメラを使用します。</string>
 	<key>NSLocalNetworkUsageDescription</key>

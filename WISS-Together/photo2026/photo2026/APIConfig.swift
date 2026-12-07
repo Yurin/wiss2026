@@ -10,12 +10,13 @@ enum APIConfig {
             + keys.compactMap { Bundle.main.object(forInfoDictionaryKey: $0) as? String }
         for value in values {
             guard var url = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  ["https", "http"].contains(url.scheme), url.host != nil else { continue }
+                  ["https", "http"].contains(url.scheme), let host = url.host,
+                  host.lowercased() != "configure-server.invalid" else { continue }
             url.path = "/"
             url.query = nil
             url.fragment = nil
             if let result = url.url { return result }
         }
-        return URL(string: "https://configure-server.invalid")!
+        return URL(string: "https://photo-interface.com")!
     }
 }
