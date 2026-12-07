@@ -280,7 +280,7 @@ function createWiss(options = {}) {
   }));
 
   // Pre-approved, prepared reference assets only; no captured event photos enter this flow.
-  router.post('/operator/library', (req, res, next) => { try { operator(req); next(); } catch (error) { next(error); } }, upload.fields([{ name: 'reference', maxCount: 1 }, ...KINDS.map(kind => ({ name: kind, maxCount: 1 }))]), wrap(async (req, res) => {
+  router.post('/operator/library', (req, res, next) => { try { operator(req); next(); } catch (error) { next(error); } }, upload.fields([{ name: 'reference', maxCount: 1 }, ...['frame', ...KINDS].map(kind => ({ name: kind, maxCount: 1 }))]), wrap(async (req, res) => {
     check(!options.single, '1対N専用の事前素材登録です', 404);
     check(req.body.rightsConfirmed === 'true', '事前素材を使用する権利を確認してください');
     const name = String(req.body.name || '').trim();
@@ -289,7 +289,8 @@ function createWiss(options = {}) {
     check(Number.isInteger(subjectCount) && subjectCount >= 1 && subjectCount <= 6, '人数は1〜6人です');
     const reference = await validateImage(req.files.reference?.[0]);
     const variants = [];
-    for (const kind of KINDS) {
+    const kinds = req.files.frame ? ['frame'] : KINDS;
+    for (const kind of kinds) {
       const variant = await validateImage(req.files[kind]?.[0], true);
       check(variant.width === reference.width && variant.height === reference.height, '全画像を同じ寸法にしてください');
       variants.push({ ...variant, kind });

@@ -47,3 +47,20 @@ $('loginButton').onclick = login;
 $('refreshButton').onclick = () => refresh().catch(error => { $('error').textContent = error.message; });
 if (token) refresh().catch(() => { sessionStorage.removeItem('wiss-operator-token'); token = ''; });
 setInterval(() => { if (token) refresh().catch(error => { $('error').textContent = error.message; }); }, 15000);
+
+$('libraryForm').onsubmit = async event => {
+  event.preventDefault();
+  $('registerFrame').disabled = true;
+  $('libraryStatus').textContent = '登録中…';
+  try {
+    const response = await fetch('/api/wiss/operator/library', {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+      body: new FormData(event.currentTarget)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '登録できませんでした');
+    $('libraryStatus').textContent = `「${result.name}」を公開しました。アプリのフレーム選択を開き直してください。`;
+    $('libraryForm').reset();
+  } catch (error) { $('libraryStatus').textContent = error.message; }
+  finally { $('registerFrame').disabled = false; }
+};

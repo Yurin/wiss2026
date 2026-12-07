@@ -33,7 +33,7 @@ function render(s) {
       const card = element('article'); card.append(image(ref.imageURL, ref.name), element('h3', `${ref.name} · ${ref.subjectCount}人`));
       for (const v of ref.variants) {
         const row = element('div'); row.append(image(v.imageURL, v.kind));
-        row.append(button(`${({box:'人物枠',silhouette:'シルエット',box_face:'人物枠＋顔位置'})[v.kind] || v.kind}を提案`, () => mutate('proposals', { frameId: v.id })));
+        row.append(button(`${({frame:'手書きフレーム',box:'人物枠',silhouette:'シルエット',box_face:'人物枠＋顔位置'})[v.kind] || v.kind}を提案`, () => mutate('proposals', { frameId: v.id })));
         if (s.representativeId === credentials.subjectId) row.append(button('このフレームを確定', () => mutate('active-frame', { frameId: v.id, expectedVersion: state.version }, 'PUT')));
         card.append(row);
       }

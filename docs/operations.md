@@ -107,3 +107,7 @@ node --env-file=/private/path/venue-worker.env shared/venue-worker.js
 参加者はスマートフォン標準カメラで共通QRを開き、撮影者／被写体を選ぶ。アプリのインストールは不要。撮影者は遷移先で参加を確定してカメラを開始する。被写体はブラウザを閉じても、同じブラウザの参加情報を消さなければ再接続可能。別セッションへ切り替える前に写真保存・共有確認を済ませる。シミュレーターのlocalhost QRは別のスマートフォンから到達できないため、実機確認時は全端末が到達できるHTTPS URLを `WISS_PUBLIC_URL` に設定する。
 
 追加確認：localhostで作成APIの資格なし拒否・旧作成APIの拒否、共通QR一致、ブラウザ被写体参加、撮影者1人の制限、ホスト資格の被写体固定、アプリ＋ブラウザの全員同意、ブラウザ再読込後の回答保持、ホストによる終了を確認。Together iOSのビルド成功。実機Safariのカメラ・QR・写真保存は現地確認が必要。
+
+### Togetherの手書きフレーム登録
+
+`https://photo-interface.com/admin/` に運営資格でログインし、「お手本と手書きフレームを登録」から追加できます。横4:3の参照JPEG/PNGと、同じ寸法の背景透過PNGを1枚ずつ用意してください。幅320〜6000px。APIでは `reference` と `frame` の2ファイル、`name`、`subjectCount`、`rightsConfirmed=true` を送信します。旧3種類の登録形式と既存データは引き続き利用できます。

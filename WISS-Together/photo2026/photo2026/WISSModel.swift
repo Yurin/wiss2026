@@ -15,7 +15,7 @@ struct WISSVariant: Decodable, Identifiable {
     let id: String
     let kind: String
     let imageURL: String
-    var title: String { ["box": "ボックス", "silhouette": "シルエット", "box_face": "ボックス＋顔位置"][kind] ?? kind }
+    var title: String { ["frame": "手書きフレーム", "box": "ボックス", "silhouette": "シルエット", "box_face": "ボックス＋顔位置"][kind] ?? kind }
 }
 struct WISSReference: Decodable, Identifiable {
     let id: String
