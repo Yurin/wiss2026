@@ -25,3 +25,26 @@
   .photographer-page .layout { grid-template-columns: minmax(0, 1fr); }
   .photographer-page .capture-card .frame { width: min(100%, calc((100dvh - 100px) * 4 / 3)); }
 }
+
+/* Shared WISS Pair palette. */
+:root {
+  --paper: #f0ece0; --surface: #faf6ed; --ink: #151a17;
+  --muted: #5c6159; --accent: #94bfbf; --coral: #f0a38f; --line: #202420;
+  color: var(--ink); background: var(--paper);
+}
+body { color: var(--ink); background: var(--paper); }
+header { background: var(--paper); color: var(--ink); border-bottom: 1px solid var(--line); }
+a, header a { color: #276765; }
+.card, dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+button { background: var(--accent); color: var(--ink); border: 1px solid var(--line); }
+button.secondary, input, select, textarea { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+button.danger { background: var(--coral); color: var(--ink); }
+small, .muted { color: var(--muted); }
+.pill { background: var(--accent); color: var(--ink); }
+.thumb { background: var(--paper); }
+.notice { background: var(--surface); border-left-color: var(--coral); }
+.error { color: #a33426; }
+td, th { border-bottom-color: var(--muted); }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+  outline: 3px solid #276765; outline-offset: 3px;
+}

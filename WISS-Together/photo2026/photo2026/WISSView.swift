@@ -50,35 +50,37 @@ struct WISSView: View {
                             Button("フレームを選択・提案") { showLibrary = true }
                             Button("撮影写真") { showPhotos = true }
                             if model.isRepresentative { Button("自由撮影") { Task { await model.activate(nil) } } }
-                        }.buttonStyle(.bordered)
+                        }.buttonStyle(TogetherButtonStyle())
                     }.padding(.horizontal, 16)
                 } else {
                     VStack(spacing: 16) {
                         Text("WISS Together").font(.title2.bold())
                         if model.credentials == nil {
                             Button("セッションを作成") { Task { await model.create() } }
-                                .buttonStyle(.borderedProminent).disabled(model.busy)
+                                .buttonStyle(TogetherButtonStyle(prominent: true)).disabled(model.busy)
                             Button("グループに参加") { showJoin = true }
-                                .buttonStyle(.bordered).disabled(model.busy)
+                                .buttonStyle(TogetherButtonStyle()).disabled(model.busy)
                         } else {
                             Button("セッションに再接続") { Task { await model.start() } }
-                                .buttonStyle(.borderedProminent).disabled(model.busy)
+                                .buttonStyle(TogetherButtonStyle(prominent: true)).disabled(model.busy)
                             Button("保存した参加情報をリセット") { model.reset() }
                         }
                     }.padding()
 
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(TogetherStyle.paper.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) { if !model.error.isEmpty { Text(model.error).font(.caption).foregroundStyle(.red).padding(4) } }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showInvitations) { invitationsView }
-            .sheet(isPresented: $showJoin) { joinView }
+            .sheet(isPresented: $showInvitations) { invitationsView.presentationBackground(TogetherStyle.paper) }
+            .sheet(isPresented: $showJoin) { joinView.presentationBackground(TogetherStyle.paper) }
             .onChange(of: model.credentials?.sessionId) { _, id in if id != nil { showJoin = false } }
             .confirmationDialog("撮影を終了しますか？", isPresented: $confirmEnd, titleVisibility: .visible) {
                 Button("全員のセッションを終了", role: .destructive) { Task { await model.perform("close", body: [:]) } }
             }
-            .sheet(isPresented: $showLibrary) { libraryView }
-            .sheet(isPresented: $showPhotos) { photosView }
+            .sheet(isPresented: $showLibrary) { libraryView.presentationBackground(TogetherStyle.paper) }
+            .sheet(isPresented: $showPhotos) { photosView.presentationBackground(TogetherStyle.paper) }
             .task { await model.start() }
             .onChange(of: model.session?.closed) { _, closed in
                 if closed == true {
@@ -105,7 +107,7 @@ struct WISSView: View {
                         .textInputAutocapitalization(.characters).autocorrectionDisabled()
                         .accessibilityIdentifier("wissJoinCode")
                     Button("撮影に参加") { Task { await model.join(code: code) } }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TogetherButtonStyle(prominent: true))
                         .disabled(model.busy || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Text("セッションを作成した人の招待画面で、QRコードまたは参加コードを確認してください。")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -146,8 +148,8 @@ struct WISSView: View {
             Text("撮影が終了しました").font(.title.bold()).accessibilityIdentifier("wissSessionFinished")
             Text("ご参加ありがとうございました。撮影した写真を確認できます。")
                 .foregroundStyle(.secondary)
-            Button("撮影写真を見る") { showPhotos = true }.buttonStyle(.borderedProminent)
-            Button("参加画面に戻る") { code = ""; model.reset() }.buttonStyle(.bordered)
+            Button("撮影写真を見る") { showPhotos = true }.buttonStyle(TogetherButtonStyle(prominent: true))
+            Button("参加画面に戻る") { code = ""; model.reset() }.buttonStyle(TogetherButtonStyle())
         }.padding()
     }
     private func picture<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -205,10 +207,10 @@ struct WISSView: View {
                         if let variant = selectedVariant {
                             picture { remoteImage(reference.imageURL); remoteImage(variant.imageURL).opacity(0.65) }
                             Button("グループに提案") { Task { await model.perform("proposals", body: ["frameId": variant.id]) } }
-                                .buttonStyle(.bordered).disabled(model.busy)
+                                .buttonStyle(TogetherButtonStyle()).disabled(model.busy)
                             if model.isRepresentative {
                                 Button("撮影フレームに確定") { Task { await model.activate(variant.id); if model.error.isEmpty { showLibrary = false } } }
-                                    .buttonStyle(.borderedProminent).disabled(model.busy)
+                                    .buttonStyle(TogetherButtonStyle(prominent: true)).disabled(model.busy)
                             }
                         }
                     }
@@ -240,14 +242,14 @@ struct WISSView: View {
                             remoteImage(photo.imageURL, authenticated: true).aspectRatio(4 / 3, contentMode: .fit)
                             Text(photo.decision == "saved" ? "写真を確認" : "撮影者が確認中")
                             if photo.decision == "saved" {
-                                Button("端末に保存") { Task { await model.savePhotoToDevice(photo) } }.buttonStyle(.bordered)
+                                Button("端末に保存") { Task { await model.savePhotoToDevice(photo) } }.buttonStyle(TogetherButtonStyle())
                                 if ["not-shared", "awaiting-consent"].contains(photo.shareStatus ?? "not-shared") { Button("一時保存から削除", role: .destructive) { photoToDelete = photo } }
                                 if let session = model.session, let policy = session.sharePolicy, policy.enabled {
                                     Text(policy.text).font(.footnote).fixedSize(horizontal: false, vertical: true)
                                     if photo.ownShareConsent == nil && photo.eligibleForConsent == true {
                                         VStack(alignment: .leading) {
-                                            Button("WISS公式アルバムに共有する") { Task { await model.respondShare(photoId: photo.id, share: true) } }.buttonStyle(.borderedProminent)
-                                            Button("共有しない") { Task { await model.respondShare(photoId: photo.id, share: false) } }.buttonStyle(.bordered)
+                                            Button("WISS公式アルバムに共有する") { Task { await model.respondShare(photoId: photo.id, share: true) } }.buttonStyle(TogetherButtonStyle(prominent: true))
+                                            Button("共有しない") { Task { await model.respondShare(photoId: photo.id, share: false) } }.buttonStyle(TogetherButtonStyle())
                                         }.disabled(model.busy)
                                         Text("この写真について、撮影時に参加していた全員の回答が「共有する」の場合だけ送信されます。回答しなくても撮影や次の撮影に影響しません。").font(.caption)
                                     } else {
