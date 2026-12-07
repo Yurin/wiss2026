@@ -25,7 +25,8 @@ struct WISSView: View {
                             Spacer()
                             Text("\(session.subjects.count)/6人 · \(model.isRepresentative ? "代表者" : "被写体") · \(model.connected ? "接続中" : "再接続中")").font(.caption)
                         }
-                        HStack(spacing: 12) {
+                        GeometryReader { proxy in
+                            VStack(spacing: 12) {
                             VStack(spacing: 4) {
                                 Text("お手本写真").font(.caption)
                                 picture {
@@ -41,6 +42,9 @@ struct WISSView: View {
                                     if let v = session.reference?.variants.first(where: { $0.id == session.activeFrameId }) { remoteImage(v.imageURL).opacity(0.65).allowsHitTesting(false) }
                                 }
                             }
+                            }
+                            .frame(maxWidth: min(proxy.size.width, max(0, (proxy.size.height - 60) / 2) * 4 / 3))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         }.frame(maxHeight: .infinity)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140))], spacing: 8) {
                             if model.isHost {

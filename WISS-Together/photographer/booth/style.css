@@ -48,3 +48,6 @@ td, th { border-bottom-color: var(--muted); }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
   outline: 3px solid #276765; outline-offset: 3px;
 }
+
+/* Subjects compare the reference above the live landscape frame. */
+.subject-page .pair { grid-template-columns: minmax(0, 1fr); }
