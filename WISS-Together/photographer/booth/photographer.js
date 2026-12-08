@@ -81,9 +81,5 @@ $('capture').onclick = guard(async () => {
   render(await request());
 });
 
-$('end').onclick = guard(async () => {
-  stopped = true; ws?.close(); stream?.getTracks().forEach(t => t.stop());
-  localStorage.removeItem('wiss-production-multi-photographer'); location.reload();
-});
 setInterval(() => { if (credentials && !stopped) request().then(render).catch(e => { $('error').textContent = e.message; }); }, 5000);
 if (credentials) guard(initialize)();

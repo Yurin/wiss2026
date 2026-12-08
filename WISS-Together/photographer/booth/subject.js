@@ -49,7 +49,6 @@ function connect() {
 }
 const leave = () => { stopped = true; socket?.close(); localStorage.removeItem(key); location.href = 'join.html'; };
 $('reset').onclick = () => { if (confirm('参加情報をリセットしますか？リセットすると再接続資格を失います。')) leave(); };
-$('leave').onclick = leave;
 if (!credentials) { $('missing').hidden = false; $('connection').textContent = ''; }
 else {
   (async () => { await refresh(); if (!stopped) connect(); })().catch(e => { $('error').textContent = e.message; });
