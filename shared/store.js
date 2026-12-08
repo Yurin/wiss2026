@@ -70,7 +70,7 @@ class Store {
       const host = { id: id(), tokenHash: hash(credential), joinedAt: now() };
       const s = { id: id(), joinCode: randomBytes(6).toString('hex').toUpperCase(), photographerTokenHash: null, photographerJoinCode: randomBytes(6).toString('hex').toUpperCase(), hostId: host.id,
         createdAt: now(), subjects: [host], representativeId: host.id,
-        activeFrameId: null, mode: 'free', version: 0, proposals: [], ...(this.maxSubjects > 1 ? { sharingMode: 'session-end', sessionConsents: {} } : {}) };
+        activeFrameId: null, mode: 'free', version: 0, proposals: [], ...(this.maxSubjects > 1 ? { sharingMode: 'event-explained', sharingBasis: 'organizer-prior-explanation' } : {}) };
       d.sessions[s.id] = s;
       this.event(d, 'session_created', { sessionId: s.id, subjectCount: 1 });
       return { sessionId: s.id, subjectId: host.id, token: credential };
@@ -167,7 +167,7 @@ class Store {
       const selected = s.activeFrameId ? this.frame(d, s.activeFrameId) : null;
       const p = { id: id(), captureId: body.captureId, sessionId, capturedAt: now(), subjectCount: s.subjects.length,
         consentSubjectIds: s.subjects.map(subject => subject.id),
-        shareConsents: s.sharingMode === 'session-end' ? structuredClone(s.sessionConsents) : {}, shareStatus: s.sharingMode === 'session-end' && s.subjects.every(p => s.sessionConsents[p.id].share) ? 'waiting-session-end' : 'not-shared', shareConsentVersion: s.sharingMode === 'session-end' ? sessionSharing.VERSION : null,
+        shareConsents: s.sharingMode === 'session-end' ? structuredClone(s.sessionConsents) : {}, shareStatus: (s.sharingMode === 'event-explained' || s.sharingMode === 'session-end' && s.subjects.every(p => s.sessionConsents[p.id].share)) ? 'waiting-session-end' : 'not-shared', shareConsentVersion: s.sharingMode === 'session-end' ? sessionSharing.VERSION : null,
         mode: s.mode, referenceId: selected?.ref.id || null, frameVariantId: s.activeFrameId,
         kind: selected?.variant.kind || null, origin: selected?.ref.origin || null,
         asset, decision: 'draft', status: 'pending' };
@@ -208,8 +208,8 @@ class Store {
     });
   }
   queueSessionPhotos(d, s) {
-    if (s.sharingMode !== 'session-end' || !s.closed || !s.subjects.length ||
-        !s.subjects.every(p => s.sessionConsents?.[p.id]?.share === true)) return;
+    if (!['session-end', 'event-explained'].includes(s.sharingMode) || !s.closed || !s.subjects.length) return;
+    if (s.sharingMode === 'session-end' && !s.subjects.every(p => s.sessionConsents?.[p.id]?.share === true)) return;
     for (const p of Object.values(d.photos)) {
       if (p.sessionId !== s.id || p.decision !== 'saved' || d.jobs[`immich:${p.id}`]) continue;
       p.shareStatus = 'queued';
@@ -220,7 +220,7 @@ class Store {
   respondShare(sessionId, credential, photoId, share, statementVersion, statementText) {
     return this.transaction(d => {
       const s = this.session(d, sessionId), actor = this.actor(s, credential);
-      check(s.sharingMode !== 'session-end', '共有設定は撮影前に確定済みです', 409);
+      check(!['session-end', 'event-explained'].includes(s.sharingMode), 'このセッションは終了時に共有します', 409);
       check(actor.role === 'subject', '被写体本人が回答してください', 403);
       const p = d.photos[photoId];
       check(p && p.sessionId === sessionId && p.decision === 'saved', '確認できる保存済み写真がありません', 404);

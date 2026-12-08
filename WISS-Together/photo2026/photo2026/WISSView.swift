@@ -247,7 +247,7 @@ struct WISSView: View {
                             if photo.decision == "saved" {
                                 Button("端末に保存") { Task { await model.savePhotoToDevice(photo) } }.buttonStyle(TogetherButtonStyle())
                                 if ["not-shared", "awaiting-consent", "waiting-session-end"].contains(photo.shareStatus ?? "not-shared") { Button("一時保存から削除", role: .destructive) { photoToDelete = photo } }
-                                if model.session?.sharingMode == "session-end" {
+                                if ["session-end", "event-explained"].contains(model.session?.sharingMode ?? "") {
                                     Text(photo.shareStatus == "waiting-session-end" ? "撮影終了後に自動共有します" : shareStatus(photo.shareStatus, photo: photo)).font(.caption)
                                 } else if let session = model.session, let policy = session.sharePolicy, policy.enabled {
                                     Text(policy.text).font(.footnote).fixedSize(horizontal: false, vertical: true)

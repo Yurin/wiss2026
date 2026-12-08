@@ -45,7 +45,7 @@ function render(s) {
     }));
     card.append(element('p', 'iPhoneで写真が開いた場合は、共有メニューから「画像を保存」を選べます。', 'muted'));
     if (['not-shared', 'awaiting-consent', 'waiting-session-end'].includes(p.shareStatus)) card.append(button('一時保存から削除', async () => { if (confirm('全員の写真一覧から削除しますか？')) await mutate(`photos/${p.id}/decision`, { decision: 'deleted' }); }));
-    if (s.sharingMode === 'session-end') { card.append(element('p',p.shareStatus === 'waiting-session-end' ? '撮影終了後に自動共有します' : status(p))); }
+    if (['session-end','event-explained'].includes(s.sharingMode)) { card.append(element('p',p.shareStatus === 'waiting-session-end' ? '撮影終了後に自動共有します' : status(p))); }
     else if (s.sharePolicy?.enabled && p.eligibleForConsent && p.ownShareConsent === null) {
       card.append(element('p', s.sharePolicy.text));
       for (const [label, share] of [['WISS公式アルバムに共有する', true], ['共有しない', false]]) card.append(button(label, () => mutate(`photos/${p.id}/share-consent`, { share, statementVersion: s.sharePolicy.version })));

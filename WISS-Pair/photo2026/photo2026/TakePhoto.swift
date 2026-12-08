@@ -181,45 +181,15 @@ struct TakePhoto: View {
 private extension TakePhoto {
 
     var albumChoiceView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("撮影前に、写真の共有を選ぶ")
-                    .font(.title2.bold())
-                Text("写真は撮影後に端末へ保存できます。学会アルバムへの共有は任意です。")
-                if let policy = albumPolicy {
-                    Text(policy.text).font(.body)
-                    if !policy.ready && policy.accepting {
-                        Text("接続先の準備が整うまでは共有待ちとして保管されます。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Button {
-                        Task { await chooseAlbumSharing(true) }
-                    } label: {
-                        Text("同意して、終了時にすべて共有する")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(AppPrimaryButtonStyle())
-                    .disabled(isChoosingSharing || !policy.accepting)
-                    Button {
-                        Task { await chooseAlbumSharing(false) }
-                    } label: {
-                        Text("共有せずに撮影する（端末保存のみ）")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(AppSecondaryButtonStyle())
-                    .disabled(isChoosingSharing)
-                } else if albumChoiceError == nil {
-                    ProgressView("共有設定を確認しています")
-                }
-                if isChoosingSharing { ProgressView("設定しています") }
-                if let albumChoiceError {
-                    Text(albumChoiceError).foregroundStyle(.red)
-                    Button("接続を確認してやり直す") { Task { await prepareAlbumChoice() } }
-                }
+        VStack(spacing: 16) {
+            if let albumChoiceError {
+                Text(albumChoiceError).foregroundStyle(.red)
+                Button("接続を確認してやり直す") { Task { await prepareAlbumChoice() } }
+            } else {
+                ProgressView("撮影の準備をしています")
             }
-            .padding(24)
-            .padding(.bottom, 90)
         }
+        .padding(24)
     }
 
     var captureStepMessage: String {
@@ -895,6 +865,10 @@ private extension TakePhoto {
             if let agreed = policy.consent {
                 albumAgreed = agreed
                 beginCapture()
+            } else {
+                // 参加者は利用前に同意済みのため、撮影前の共有選択画面は出さずに自動で登録する。
+                // 学会アルバムが未設定（accepting=false）の場合は共有なしで撮影を始める。
+                await chooseAlbumSharing(policy.accepting)
             }
         } catch {
             albumChoiceError = "サーバーに接続できません。通信状態とサーバーURLを確認してください。"

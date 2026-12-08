@@ -68,7 +68,7 @@ setInterval(async () => {
 }, 150);
 function review(p) {
   draft = p; $('reviewImage').src = imageURL(p.imageURL, credentials.token);
-  $('consentSummary').textContent = '被写体へ渡す写真を確認してください。確定した写真は被写体側で保存できます。全員が撮影前に同意した場合、確定した写真はセッション終了後に公式アルバムへ送信します。';
+  $('consentSummary').textContent = '被写体へ渡す写真を確認してください。確定した写真は被写体側で保存できます。確定した写真はセッション終了後に公式アルバムへ送信します。';
   $('reviewError').textContent = ''; $('review').showModal(); render(state);
 }
 $('capture').onclick = guard(async () => {

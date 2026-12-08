@@ -138,7 +138,7 @@ struct ReceivedPhotosView: View {
                     }
 
                     VStack(spacing: 10) {
-                        Text("学会アルバムへの共有は撮影前の選択に従います。写真は端末にも保存してください。")
+                        Text("学会アルバムへの共有状況は各写真に表示されます。写真は端末にも保存してください。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
 

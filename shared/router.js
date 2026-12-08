@@ -68,8 +68,8 @@ function createWiss(options = {}) {
       ownSessionConsent: s.sessionConsents?.[actor?.id]?.share ?? null,
       consentAnsweredCount: s.subjects.filter(p => typeof s.sessionConsents?.[p.id]?.share === 'boolean').length,
       consentReady: s.sharingMode !== 'session-end' || s.subjects.every(p => typeof s.sessionConsents?.[p.id]?.share === 'boolean'),
-      sessionWillShare: s.sharingMode === 'session-end' && s.subjects.every(p => s.sessionConsents?.[p.id]?.share === true),
-      sharePolicy: s.sharingMode === 'session-end' ? { enabled: true, text: sessionSharing.TEXT, version: sessionSharing.VERSION } : { enabled: !!(env.WISS_SHARE_CONSENT_TEXT && env.WISS_SHARE_CONSENT_VERSION), text: env.WISS_SHARE_CONSENT_TEXT || '', version: env.WISS_SHARE_CONSENT_VERSION || '' },
+      sessionWillShare: s.sharingMode === 'event-explained' || s.sharingMode === 'session-end' && s.subjects.every(p => s.sessionConsents?.[p.id]?.share === true),
+      sharePolicy: s.sharingMode === 'event-explained' ? { enabled: false, text: '', version: '' } : s.sharingMode === 'session-end' ? { enabled: true, text: sessionSharing.TEXT, version: sessionSharing.VERSION } : { enabled: !!(env.WISS_SHARE_CONSENT_TEXT && env.WISS_SHARE_CONSENT_VERSION), text: env.WISS_SHARE_CONSENT_TEXT || '', version: env.WISS_SHARE_CONSENT_VERSION || '' },
       photos: Object.values(store.data.photos).filter(photo => photo.sessionId === s.id && photo.decision !== 'deleted').map(photo => publicPhoto(photo, actor)) };
   }
   function broadcast(sessionId) {
