@@ -29,18 +29,10 @@ function render(s) {
   updateOrientation();
   $('photos').replaceChildren(...s.photos.filter(p => p.decision === 'saved' || p.decision === 'draft').map(p => {
     const card = element('div'), img = element('img'); img.className = 'thumb'; img.alt = '撮影写真'; img.src = imageURL(p.imageURL, credentials.token); card.append(img);
-    card.append(element('p', p.decision === 'draft' ? '端末へ保存する写真を確認中' : `${p.shareStatus === 'awaiting-consent' ? `公式共有の同意待ち ${p.answeredCount}/${p.consentSubjectCount}` : shareStatusText(p.shareStatus)} · ${jobText(p.jobs)}`, 'status'));
-    if (p.decision === 'saved') { const download = element('button', 'この端末へダウンロード'); download.className = 'secondary'; download.onclick = () => saveToDevice(p); card.append(download); }
+    card.append(element('p', p.decision === 'draft' ? '被写体へ渡す写真を確認中' : `${p.shareStatus === 'awaiting-consent' ? `公式共有の同意待ち ${p.answeredCount}/${p.consentSubjectCount}` : shareStatusText(p.shareStatus)} · ${jobText(p.jobs)}`, 'status'));
     if (p.decision === 'draft') { const b = element('button', '保存・削除を選ぶ'); b.onclick = () => review(p); card.append(b); }
     return card;
   }));
-}
-async function saveToDevice(photo) {
-  const response = await fetch(photo.imageURL, { headers: { Authorization: `Bearer ${credentials.token}` }, cache: 'no-store' });
-  if (!response.ok) throw new Error('写真を取得できません');
-  const url = URL.createObjectURL(await response.blob());
-  const link = document.createElement('a'); link.href = url; link.download = `${photo.id}.jpg`; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 function connect() {
   if (stopped) return;
@@ -75,7 +67,7 @@ setInterval(async () => {
 }, 150);
 function review(p) {
   draft = p; $('reviewImage').src = imageURL(p.imageURL, credentials.token);
-  $('consentSummary').textContent = '端末へ保存する写真を確認してください。ここでは写真を一時保存して被写体へ渡します。端末へのダウンロードは別操作です。WISS公式アルバムには送信しません。公式共有は撮影後、各被写体が写真ごとに選びます。';
+  $('consentSummary').textContent = '被写体へ渡す写真を確認してください。確定した写真は被写体側で保存できます。WISS公式アルバムには送信しません。公式共有は撮影後、各被写体が写真ごとに選びます。';
   $('reviewError').textContent = ''; $('review').showModal(); render(state);
 }
 $('capture').onclick = guard(async () => {
