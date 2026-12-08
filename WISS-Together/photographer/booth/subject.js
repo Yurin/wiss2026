@@ -38,7 +38,7 @@ function render(s) {
       for (const [label, share] of [['WISS公式アルバムに共有する', true], ['共有しない', false]]) card.append(button(label, () => mutate(`photos/${p.id}/share-consent`, { share, statementVersion: s.sharePolicy.version })));
       card.append(element('p', '撮影時の被写体全員が同意した写真だけ共有します。回答しなくても次の撮影へ進めます。'));
     } else if (p.ownShareConsent !== null) card.append(element('p', p.ownShareConsent ? 'あなたは共有に同意済み' : 'あなたは共有しないと回答済み'));
-    else card.append(element('p', p.eligibleForConsent ? '公式共有の説明は未設定です。' : '撮影時に参加した被写体が共有を選びます。'));
+    else if (!p.eligibleForConsent) card.append(element('p', '撮影時に参加した被写体が共有を選びます。'));
     $('photos').append(card);
   }
 }

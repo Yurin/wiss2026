@@ -244,8 +244,6 @@ struct WISSView: View {
                                         Text(photo.eligibleForConsent != true ? "撮影時の参加者が共有を選択します" : photo.ownShareConsent == true ? "あなたは共有に同意済み" : "あなたは共有しないと回答済み")
                                         Text(shareStatus(photo.shareStatus, photo: photo)).font(.caption)
                                     }
-                                } else {
-                                    Text("公式共有は未設定です。端末保存は引き続き利用できます。").font(.caption)
                                 }
                             }
                         }.padding(8).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
