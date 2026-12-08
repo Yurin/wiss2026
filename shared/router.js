@@ -11,6 +11,7 @@ const { Integrations } = require('./integrations');
 
 const wrap = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res)).catch(next);
 const credential = req => req.get('Authorization')?.replace(/^Bearer /, '') || req.query.token;
+const sessionSharing = require('./session-sharing');
 const KINDS = ['box', 'silhouette', 'box_face'];
 
 function createWiss(options = {}) {
@@ -63,7 +64,12 @@ function createWiss(options = {}) {
     const publishedSession = store.publicSession(s);
     return { ...publishedSession, single: !!options.single, guide: s.guide ? { kind: s.guide.kind, imageURL: s.guide.imageURL, referenceURL: s.guide.referenceURL, revision: s.guide.revision } : null, transform: s.transform || { x: 0, y: 0, scale: 1, opacity: 0.65 }, subjects: publishedSession.subjects.map(subject => ({ ...subject, connected: online.some(client => client.actor.id === subject.id) })),
       photographerConnected: online.some(client => client.actor.role === 'photographer'),
-      sharePolicy: { enabled: !!(env.WISS_SHARE_CONSENT_TEXT && env.WISS_SHARE_CONSENT_VERSION), text: env.WISS_SHARE_CONSENT_TEXT || '', version: env.WISS_SHARE_CONSENT_VERSION || '' },
+      sharingMode: s.sharingMode || 'per-photo',
+      ownSessionConsent: s.sessionConsents?.[actor?.id]?.share ?? null,
+      consentAnsweredCount: s.subjects.filter(p => typeof s.sessionConsents?.[p.id]?.share === 'boolean').length,
+      consentReady: s.sharingMode !== 'session-end' || s.subjects.every(p => typeof s.sessionConsents?.[p.id]?.share === 'boolean'),
+      sessionWillShare: s.sharingMode === 'session-end' && s.subjects.every(p => s.sessionConsents?.[p.id]?.share === true),
+      sharePolicy: s.sharingMode === 'session-end' ? { enabled: true, text: sessionSharing.TEXT, version: sessionSharing.VERSION } : { enabled: !!(env.WISS_SHARE_CONSENT_TEXT && env.WISS_SHARE_CONSENT_VERSION), text: env.WISS_SHARE_CONSENT_TEXT || '', version: env.WISS_SHARE_CONSENT_VERSION || '' },
       photos: Object.values(store.data.photos).filter(photo => photo.sessionId === s.id && photo.decision !== 'deleted').map(photo => publicPhoto(photo, actor)) };
   }
   function broadcast(sessionId) {
@@ -177,6 +183,10 @@ function createWiss(options = {}) {
     const photo = store.decide(s.id, credential(req), req.params.photoId, req.body.decision);
     if (photo.decision === 'deleted') fs.rmSync(store.assetPath(photo.asset), { force: true });
     broadcast(s.id); res.json(publicPhoto(photo));
+  }));
+  router.post('/sessions/:sessionId/session-consent', wrap((req, res) => {
+    const sid = store.respondSessionShare(req.params.sessionId, credential(req), req.body.share, req.body.statementVersion);
+    broadcast(sid); res.json(state(sid, store.actor(store.data.sessions[sid], credential(req))));
   }));
   router.post('/sessions/:sessionId/photos/:photoId/share-consent', wrap((req, res) => {
     const version = String(env.WISS_SHARE_CONSENT_VERSION || '');

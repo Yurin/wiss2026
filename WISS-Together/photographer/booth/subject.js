@@ -13,6 +13,18 @@ async function mutate(action, body, method = 'POST') { await request('/' + actio
 function image(path, alt) { const img = element('img'); img.className = 'thumb'; img.alt = alt; img.src = path; return img; }
 function render(s) {
   state = s; $('session').hidden = false;
+  const consentPanel = $('sessionConsent');
+  consentPanel.replaceChildren();
+  consentPanel.hidden = s.sharingMode !== 'session-end';
+  if (s.sharingMode === 'session-end') {
+    if (s.ownSessionConsent === null && !s.closed) {
+      consentPanel.append(element('h2','撮影前に共有を選択'), element('p',s.sharePolicy.text));
+      for (const [label,share] of [['同意して、終了時に全写真を共有',true],['共有しないで撮影する',false]]) {
+        consentPanel.append(button(label,()=>mutate('session-consent',{share,statementVersion:s.sharePolicy.version})));
+      }
+    } else consentPanel.append(element('p',s.consentReady ? (s.sessionWillShare ? '終了時に全写真を公式アルバムへ共有します' : '公式アルバムへ共有しません') : `全員の回答待ち ${s.consentAnsweredCount}/${s.subjects.length}人`));
+  }
+
   $('title').textContent = s.closed ? '撮影が終了しました' : s.reference?.name || '自由撮影';
   $('members').textContent = `被写体 ${s.subjects.length}/6人 · 被写体として参加中`;
   $('reference').hidden = !s.reference; if (s.reference) $('reference').src = s.reference.imageURL;
@@ -32,8 +44,9 @@ function render(s) {
       const url = URL.createObjectURL(await response.blob()); const a = element('a'); a.href = url; a.download = `${p.id}.jpg`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
     }));
     card.append(element('p', 'iPhoneで写真が開いた場合は、共有メニューから「画像を保存」を選べます。', 'muted'));
-    if (['not-shared', 'awaiting-consent'].includes(p.shareStatus)) card.append(button('一時保存から削除', async () => { if (confirm('全員の写真一覧から削除しますか？')) await mutate(`photos/${p.id}/decision`, { decision: 'deleted' }); }));
-    if (s.sharePolicy?.enabled && p.eligibleForConsent && p.ownShareConsent === null) {
+    if (['not-shared', 'awaiting-consent', 'waiting-session-end'].includes(p.shareStatus)) card.append(button('一時保存から削除', async () => { if (confirm('全員の写真一覧から削除しますか？')) await mutate(`photos/${p.id}/decision`, { decision: 'deleted' }); }));
+    if (s.sharingMode === 'session-end') { card.append(element('p',p.shareStatus === 'waiting-session-end' ? '撮影終了後に自動共有します' : status(p))); }
+    else if (s.sharePolicy?.enabled && p.eligibleForConsent && p.ownShareConsent === null) {
       card.append(element('p', s.sharePolicy.text));
       for (const [label, share] of [['WISS公式アルバムに共有する', true], ['共有しない', false]]) card.append(button(label, () => mutate(`photos/${p.id}/share-consent`, { share, statementVersion: s.sharePolicy.version })));
       card.append(element('p', '撮影時の被写体全員が同意した写真だけ共有します。回答しなくても次の撮影へ進めます。'));

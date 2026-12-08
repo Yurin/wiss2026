@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const sessionSharing = require('./session-sharing');
 const path = require('node:path');
 const { randomUUID, randomBytes, createHash } = require('node:crypto');
 
@@ -69,7 +70,7 @@ class Store {
       const host = { id: id(), tokenHash: hash(credential), joinedAt: now() };
       const s = { id: id(), joinCode: randomBytes(6).toString('hex').toUpperCase(), photographerTokenHash: null, photographerJoinCode: randomBytes(6).toString('hex').toUpperCase(), hostId: host.id,
         createdAt: now(), subjects: [host], representativeId: host.id,
-        activeFrameId: null, mode: 'free', version: 0, proposals: [] };
+        activeFrameId: null, mode: 'free', version: 0, proposals: [], ...(this.maxSubjects > 1 ? { sharingMode: 'session-end', sessionConsents: {} } : {}) };
       d.sessions[s.id] = s;
       this.event(d, 'session_created', { sessionId: s.id, subjectCount: 1 });
       return { sessionId: s.id, subjectId: host.id, token: credential };
@@ -89,6 +90,7 @@ class Store {
         this.event(d, 'photographer_joined', { sessionId: s.id });
         return { sessionId: s.id, token: credential };
       }
+      check(s.sharingMode !== 'session-end' || !Object.values(d.photos).some(p => p.sessionId === s.id), '撮影開始後は参加できません。新しい撮影を開始してください', 409);
       check(s.subjects.length < this.maxSubjects, `被写体は最大${this.maxSubjects}人です`, 409);
       const subject = { id: id(), tokenHash: hash(credential), joinedAt: now() };
       s.subjects.push(subject);
@@ -142,6 +144,7 @@ class Store {
       } else if (action === 'close') {
         check(actor.id === s.hostId || (!s.hostId && actor.role === 'photographer'), '親機のみ終了できます', 403);
         s.closed = true;
+        this.queueSessionPhotos(d, s);
       } else check(false, 'Unknown action');
       if (action !== 'view') s.version++;
       return s.id;
@@ -157,13 +160,14 @@ class Store {
       check(!s.closed, 'セッションは終了しています', 409);
       this.version(s, body.expectedVersion);
       check(s.subjects.length > 0, '被写体の参加が必要です', 409);
+      check(s.sharingMode !== 'session-end' || s.subjects.every(p => typeof s.sessionConsents?.[p.id]?.share === 'boolean'), '全員が撮影前の共有設定に回答してください', 409);
       check(typeof body.captureId === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(body.captureId), 'captureIdが必要です');
       const existing = Object.values(d.photos).find(p => p.sessionId === sessionId && p.captureId === body.captureId);
       if (existing) return existing;
       const selected = s.activeFrameId ? this.frame(d, s.activeFrameId) : null;
       const p = { id: id(), captureId: body.captureId, sessionId, capturedAt: now(), subjectCount: s.subjects.length,
         consentSubjectIds: s.subjects.map(subject => subject.id),
-        shareConsents: {}, shareStatus: 'not-shared', shareConsentVersion: null,
+        shareConsents: s.sharingMode === 'session-end' ? structuredClone(s.sessionConsents) : {}, shareStatus: s.sharingMode === 'session-end' && s.subjects.every(p => s.sessionConsents[p.id].share) ? 'waiting-session-end' : 'not-shared', shareConsentVersion: s.sharingMode === 'session-end' ? sessionSharing.VERSION : null,
         mode: s.mode, referenceId: selected?.ref.id || null, frameVariantId: s.activeFrameId,
         kind: selected?.variant.kind || null, origin: selected?.ref.origin || null,
         asset, decision: 'draft', status: 'pending' };
@@ -183,14 +187,40 @@ class Store {
       if (p.decision === decision) return p;
       check(p.decision === 'draft' || (decision === 'deleted' && p.decision === 'saved' && !d.jobs[`immich:${p.id}`]), '共有受付済み写真の削除は運営へご相談ください', 409);
       p.decision = decision;
+      this.queueSessionPhotos(d, s);
       this.event(d, decision === 'saved' ? 'photo_saved' : 'photo_deleted', { sessionId, photoId, subjectCount: p.subjectCount });
 
       return p;
     });
   }
+  respondSessionShare(sessionId, credential, share, version) {
+    return this.transaction(d => {
+      const s = this.session(d, sessionId), actor = this.actor(s, credential);
+      check(s.sharingMode === 'session-end' && !s.closed, '撮影前のセッションで回答してください', 409);
+      check(actor.role === 'subject', '被写体本人が回答してください', 403);
+      check(typeof share === 'boolean' && version === sessionSharing.VERSION, '共有説明を確認して回答してください');
+      check(!Object.values(d.photos).some(p => p.sessionId === sessionId), '撮影開始後は共有設定を変更できません', 409);
+      const previous = s.sessionConsents[actor.id];
+      if (previous) { check(previous.share === share, '回答は確定済みです', 409); return s.id; }
+      s.sessionConsents[actor.id] = { share, answeredAt: now(), respondentId: actor.id, statementVersion: version, statementText: sessionSharing.TEXT };
+      s.version++;
+      return s.id;
+    });
+  }
+  queueSessionPhotos(d, s) {
+    if (s.sharingMode !== 'session-end' || !s.closed || !s.subjects.length ||
+        !s.subjects.every(p => s.sessionConsents?.[p.id]?.share === true)) return;
+    for (const p of Object.values(d.photos)) {
+      if (p.sessionId !== s.id || p.decision !== 'saved' || d.jobs[`immich:${p.id}`]) continue;
+      p.shareStatus = 'queued';
+      this.job(d, `immich:${p.id}`, { destination: 'immich', photoId: p.id, sessionId: s.id, asset: p.asset,
+        status: 'pending', attempts: 0, nextAttemptAt: 0, routing: 'pending' });
+    }
+  }
   respondShare(sessionId, credential, photoId, share, statementVersion, statementText) {
     return this.transaction(d => {
       const s = this.session(d, sessionId), actor = this.actor(s, credential);
+      check(s.sharingMode !== 'session-end', '共有設定は撮影前に確定済みです', 409);
       check(actor.role === 'subject', '被写体本人が回答してください', 403);
       const p = d.photos[photoId];
       check(p && p.sessionId === sessionId && p.decision === 'saved', '確認できる保存済み写真がありません', 404);

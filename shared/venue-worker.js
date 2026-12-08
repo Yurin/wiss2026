@@ -41,8 +41,21 @@ async function processJob(job) {
     console.error(`job ${job.id}: ${error.message}`);
   }
 }
+let waitingForVenue = false;
 async function poll() {
   try { validateConfig(config); } catch { console.error('Immich設定待ち'); setTimeout(poll, pollMs); return; }
+  // Do not consume retries or claim private photos while away from venue Wi-Fi.
+  try {
+    const response = await fetch(`${config.url.replace(/\/+$/, '')}/server/ping`, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error('unreachable');
+    if (waitingForVenue) console.log('Venue album reachable; resuming transfers.');
+    waitingForVenue = false;
+  } catch {
+    if (!waitingForVenue) console.log('Waiting for venue network; no photos claimed.');
+    waitingForVenue = true;
+    setTimeout(poll, Math.max(pollMs, 10000));
+    return;
+  }
   try { const result = await call('/worker/jobs/claim'); if (result.job) await processJob(result.job); }
   catch (error) { console.error('Worker poll failed:', error.message); }
   setTimeout(poll, pollMs);

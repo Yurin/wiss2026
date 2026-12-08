@@ -61,6 +61,11 @@ struct WISSSession: Decodable {
     let proposals: [WISSProposal]
     let photos: [WISSPhoto]
     let sharePolicy: WISSSharePolicy?
+    let sharingMode: String?
+    let ownSessionConsent: Bool?
+    let consentReady: Bool?
+    let consentAnsweredCount: Int?
+    let sessionWillShare: Bool?
 }
 struct WISSInvitations: Decodable {
     let joinCode: String
@@ -207,6 +212,9 @@ final class WISSModel: ObservableObject {
     }
     func activate(_ frameId: String?) async {
         await perform("active-frame", body: ["frameId": frameId as Any? ?? NSNull(), "expectedVersion": session?.version ?? -1])
+    }
+    func respondSessionConsent(_ share: Bool) async {
+        await perform("session-consent", body: ["share": share, "statementVersion": session?.sharePolicy?.version ?? ""])
     }
     func respondShare(photoId: String, share: Bool) async {
         guard let credentials, !busy else { return }; busy = true; defer { busy = false }

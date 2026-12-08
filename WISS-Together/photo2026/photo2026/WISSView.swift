@@ -18,12 +18,27 @@ struct WISSView: View {
             Group {
                 if model.session?.closed == true {
                     finishedView
+                } else if let session = model.session, session.sharingMode == "session-end", session.ownSessionConsent == nil {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Text("撮影前に共有を選択").font(.title2.bold())
+                            Text(session.sharePolicy?.text ?? "")
+                            Button("同意して、終了時に全写真を共有") { Task { await model.respondSessionConsent(true) } }
+                                .buttonStyle(TogetherButtonStyle(prominent: true)).disabled(model.busy)
+                            Button("共有しないで撮影する") { Task { await model.respondSessionConsent(false) } }
+                                .buttonStyle(TogetherButtonStyle()).disabled(model.busy)
+                        }.padding()
+                    }
                 } else if let session = model.session {
                     VStack(spacing: 8) {
                         HStack {
                             Text(session.reference?.name ?? "自由撮影 / フレームなし").font(.headline)
                             Spacer()
                             Text("\(session.subjects.count)/6人 · \(model.isHost ? "作成者" : "被写体") · \(model.connected ? "接続中" : "再接続中")").font(.caption)
+                        }
+                        if session.sharingMode == "session-end" {
+                            Text(session.consentReady == true ? (session.sessionWillShare == true ? "終了時に全写真を公式アルバムへ共有" : "公式アルバムへ共有しません") : "共有設定の回答待ち：\(session.consentAnsweredCount ?? 0)/\(session.subjects.count)人")
+                                .font(.caption)
                         }
                         GeometryReader { proxy in
                             VStack(spacing: 12) {
@@ -231,8 +246,10 @@ struct WISSView: View {
                             Text(photo.decision == "saved" ? "写真を確認" : "撮影者が確認中")
                             if photo.decision == "saved" {
                                 Button("端末に保存") { Task { await model.savePhotoToDevice(photo) } }.buttonStyle(TogetherButtonStyle())
-                                if ["not-shared", "awaiting-consent"].contains(photo.shareStatus ?? "not-shared") { Button("一時保存から削除", role: .destructive) { photoToDelete = photo } }
-                                if let session = model.session, let policy = session.sharePolicy, policy.enabled {
+                                if ["not-shared", "awaiting-consent", "waiting-session-end"].contains(photo.shareStatus ?? "not-shared") { Button("一時保存から削除", role: .destructive) { photoToDelete = photo } }
+                                if model.session?.sharingMode == "session-end" {
+                                    Text(photo.shareStatus == "waiting-session-end" ? "撮影終了後に自動共有します" : shareStatus(photo.shareStatus, photo: photo)).font(.caption)
+                                } else if let session = model.session, let policy = session.sharePolicy, policy.enabled {
                                     Text(policy.text).font(.footnote).fixedSize(horizontal: false, vertical: true)
                                     if photo.ownShareConsent == nil && photo.eligibleForConsent == true {
                                         VStack(alignment: .leading) {

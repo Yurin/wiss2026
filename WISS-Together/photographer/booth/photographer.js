@@ -4,7 +4,7 @@ let state, ws, stream, draft, uploading = false, previewURL, stopped = false;
 const landscape = window.matchMedia('(orientation: landscape)');
 function updateOrientation() {
   $('orientationNotice').hidden = landscape.matches;
-  $('capture').disabled = !landscape.matches || !stream || uploading || !state || state.closed || !state.subjects.length;
+  $('capture').disabled = !landscape.matches || !stream || uploading || !state || state.closed || !state.subjects.length || state.consentReady === false;
 }
 landscape.addEventListener('change', updateOrientation);
 updateOrientation();
@@ -12,6 +12,7 @@ const guard = fn => async () => { $('error').textContent = ''; try { await fn();
 const request = (path = '', opts = {}) => api(`/sessions/${credentials.sessionId}${path}`, { token: credentials.token, ...opts });
 function render(s) {
   state = s;
+  $('consentStatus').textContent = s.sharingMode === 'session-end' ? (s.consentReady ? (s.sessionWillShare ? '終了時に公式共有' : '公式共有なし') : `共有設定の回答待ち ${s.consentAnsweredCount}/${s.subjects.length}人`) : '';
   $('end').hidden = !s.closed && !!s.hostId;
   $('end').textContent = s.closed ? '参加画面に戻る' : 'セッションを終了';
   if (s.closed) {
@@ -67,11 +68,11 @@ setInterval(async () => {
 }, 150);
 function review(p) {
   draft = p; $('reviewImage').src = imageURL(p.imageURL, credentials.token);
-  $('consentSummary').textContent = '被写体へ渡す写真を確認してください。確定した写真は被写体側で保存できます。WISS公式アルバムには送信しません。公式共有は撮影後、各被写体が写真ごとに選びます。';
+  $('consentSummary').textContent = '被写体へ渡す写真を確認してください。確定した写真は被写体側で保存できます。全員が撮影前に同意した場合、確定した写真はセッション終了後に公式アルバムへ送信します。';
   $('reviewError').textContent = ''; $('review').showModal(); render(state);
 }
 $('capture').onclick = guard(async () => {
-  if (!landscape.matches || !stream || uploading || !state || state.closed || !state.subjects.length) return;
+  if (!landscape.matches || !stream || uploading || !state || state.closed || !state.subjects.length || state.consentReady === false) return;
   uploading = true; render(state);
   try {
     const c = document.createElement('canvas'); draw43($('video'), c);
