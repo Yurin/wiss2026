@@ -1,5 +1,6 @@
 import SwiftUI
 import Security
+import Photos
 
 struct WISSCredentials: Codable {
     let sessionId: String
@@ -29,6 +30,10 @@ struct WISSProposal: Decodable {
     let name: String
     let kind: String
 }
+struct WISSPhoto: Decodable, Identifiable {
+    let id: String
+    let imageURL: String
+}
 struct WISSSharePolicy: Decodable {
     let enabled: Bool
     let text: String
@@ -47,6 +52,7 @@ struct WISSSession: Decodable {
     let reference: WISSReference?
     let proposals: [WISSProposal]
     let shotCount: Int?
+    let photos: [WISSPhoto]?
     let shotLimit: Int?
     let sharePolicy: WISSSharePolicy?
     let sharingMode: String?
@@ -78,6 +84,9 @@ final class WISSModel: ObservableObject {
     private var polling: Task<Void, Never>?
     private var active = false
     private let keychainAccount = "wiss-production-multi-session"
+    private let autoSavedPhotosKey = "wiss-together-auto-saved-photos"
+    private var savingPhotoIds = Set<String>()
+    private var photoSaveDenied = false
     var isHost: Bool { credentials != nil && session?.hostId == credentials?.subjectId }
     var isRepresentative: Bool { credentials?.subjectId == session?.representativeId && credentials != nil }
 
@@ -186,7 +195,41 @@ final class WISSModel: ObservableObject {
             guard result.version >= session.version, !session.closed || result.closed else { return }
         }
         session = result
+        autoSave(result.photos ?? [])
         if result.closed { stop() }
+    }
+    /// Saves each shot of this session to the Photos library once, without any in-app step.
+    private func autoSave(_ photos: [WISSPhoto]) {
+        guard !photoSaveDenied, let credentials else { return }
+        let saved = Set(UserDefaults.standard.stringArray(forKey: autoSavedPhotosKey) ?? [])
+        let pending = photos.filter { !saved.contains($0.id) && !savingPhotoIds.contains($0.id) }
+        guard !pending.isEmpty else { return }
+        let ids = pending.map(\.id)
+        savingPhotoIds.formUnion(ids)
+        Task {
+            defer { savingPhotoIds.subtract(ids) }
+            let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard access == .authorized || access == .limited else {
+                photoSaveDenied = true
+                error = "写真を端末に自動保存するには、設定アプリで写真への追加を許可してください"
+                return
+            }
+            for photo in pending {
+                do {
+                    var request = URLRequest(url: url(photo.imageURL))
+                    request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
+                    request.cachePolicy = .reloadIgnoringLocalCacheData
+                    let (data, response) = try await URLSession.shared.data(for: request)
+                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), let image = UIImage(data: data) else { continue }
+                    try await PHPhotoLibrary.shared().performChanges {
+                        PHAssetChangeRequest.creationRequestForAsset(from: image)
+                    }
+                    var current = Set(UserDefaults.standard.stringArray(forKey: autoSavedPhotosKey) ?? [])
+                    current.insert(photo.id)
+                    UserDefaults.standard.set(Array(current), forKey: autoSavedPhotosKey)
+                } catch { continue }
+            }
+        }
     }
     func loadLibrary() async {
         do { library = try await request("/library") } catch { self.error = error.localizedDescription }

@@ -164,7 +164,7 @@ struct WISSView: View {
         VStack(spacing: 20) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(.green)
             Text("撮影お疲れ様でした").font(.title.bold()).accessibilityIdentifier("wissSessionFinished")
-            Text("撮った写真は会場のアルバムでご確認ください。")
+            Text("撮った写真は会場のアルバムでご確認ください。この端末の写真アプリにも保存されています。")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             if model.isHost {
                 Button("新しい撮影を開始") {

@@ -16,6 +16,7 @@ struct ReceivedPhotosView: View {
     @State private var showDeleteConfirmation = false
     @State private var fetchID = UUID()
     @State private var savedPhotoURLs: Set<String> = []
+    @State private var autoSaveDenied = false
 
 
     var body: some View {
@@ -250,7 +251,7 @@ struct ReceivedPhotosView: View {
         switch deliveryStatus {
         case "sending": return "写真を受け取っています。このままお待ちください。"
         case "failed": return "写真の送信が止まっています。撮影者の画面で「写真を再送する」を押してください。"
-        case "complete": return photos.isEmpty ? "写真の受信確認が完了しました。" : "写真が届きました。「写真を保存」で端末に残しましょう。"
+        case "complete": return photos.isEmpty ? "写真の受信確認が完了しました。" : "写真が届きました。端末の写真アプリにも自動で保存します。"
         default: return ""
         }
     }
@@ -274,6 +275,8 @@ struct ReceivedPhotosView: View {
             // filename にタイムスタンプが入っているので新しい順に並べる
             photos = ReceivedPhotoInbox.visible(photoFiles, sessionId: requestedSession)
                 .sorted { $0.filename > $1.filename }
+            isLoading = false
+            await autoSaveNewPhotos()
         } catch {
             guard fetchID == requestID, sessionId == requestedSession else { return }
             message = "取得エラー: \(error.localizedDescription)"
@@ -287,6 +290,18 @@ struct ReceivedPhotosView: View {
         if sessionId == originalSession {
             photos = ReceivedPhotoInbox.visible(photos, sessionId: originalSession)
         }
+    }
+
+    /// Saves newly received photos to the Photos library without a button press.
+    private func autoSaveNewPhotos() async {
+        savedPhotoURLs = ReceivedPhotoInbox.savedURLs(sessionId: sessionId)
+        guard !autoSaveDenied, !isSaving, photos.contains(where: { !savedPhotoURLs.contains($0.url) }) else { return }
+        guard await requestPhotoAccess() else {
+            autoSaveDenied = true
+            message = "写真を端末に自動保存するには、設定アプリで写真への追加を許可してください。"
+            return
+        }
+        await saveAllPhotos()
     }
 
     private func saveOnePhoto(_ photo: PhotoFile) async {
