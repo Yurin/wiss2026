@@ -111,3 +111,7 @@ node --env-file=/private/path/venue-worker.env shared/venue-worker.js
 ### Togetherの手書きフレーム登録
 
 `https://photo-interface.com/admin/` に運営資格でログインし、「お手本と手書きフレームを登録」から追加できます。横4:3の参照JPEG/PNGと、同じ寸法の背景透過PNGを1枚ずつ用意してください。幅320〜6000px。APIでは `reference` と `frame` の2ファイル、`name`、`subjectCount`、`rightsConfirmed=true` を送信します。旧3種類の登録形式と既存データは引き続き利用できます。
+
+### Togetherの撮影開始とフレーム決定権
+
+フレーム選択・解除はセッション作成元iOSアプリ（host）のみ可能です。Web参加者の提案・代表者移譲は廃止しました。アプリ再起動は保存済みセッションへの再接続です。終了画面の「新しい撮影を開始」で新しいIDと参加コードを作成し、そのQRで撮影者・被写体を招待してください。過去の写真は新しいセッションへ混入させず、既存の保持期限に従って保存します。新しい撮影者QRを開くと古い接続先ではなく新しいコードの参加画面へ進みます。

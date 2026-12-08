@@ -127,6 +127,7 @@ final class WISSModel: ObservableObject {
         guard !busy else { return }; busy = true; defer { busy = false }
         do {
             let c: WISSCredentials = try await request("/app/sessions", method: "POST", body: [:])
+            stop(); session = nil; invitations = nil
             credentials = c; error = ""; persist(); await start()
         } catch { self.error = error.localizedDescription }
     }
@@ -139,6 +140,7 @@ final class WISSModel: ObservableObject {
         guard !busy else { return }; busy = true; defer { busy = false }
         do {
             let c: WISSCredentials = try await request("/join", method: "POST", body: ["joinCode": code.trimmingCharacters(in: .whitespacesAndNewlines)])
+            stop(); session = nil; invitations = nil
             credentials = c; error = ""; persist(); await start()
         } catch { self.error = error.localizedDescription }
     }

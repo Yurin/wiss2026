@@ -14,38 +14,11 @@ function image(path, alt) { const img = element('img'); img.className = 'thumb';
 function render(s) {
   state = s; $('session').hidden = false;
   $('title').textContent = s.closed ? '撮影が終了しました' : s.reference?.name || '自由撮影';
-  $('members').textContent = `被写体 ${s.subjects.length}/6人 · ${s.representativeId === credentials.subjectId ? 'あなたが代表者です' : '被写体として参加中'}`;
+  $('members').textContent = `被写体 ${s.subjects.length}/6人 · 被写体として参加中`;
   $('reference').hidden = !s.reference; if (s.reference) $('reference').src = s.reference.imageURL;
   const variant = s.reference?.variants.find(v => v.id === s.activeFrameId);
   $('overlay').hidden = !variant; if (variant) $('overlay').src = variant.imageURL;
-  $('frameSection').hidden = s.closed; $('free').hidden = s.closed || s.representativeId !== credentials.subjectId;
   if (s.closed) { stopped = true; socket?.close(); $('live').hidden = true; $('connection').textContent = '撮影終了 · 写真と共有状況は引き続き確認できます'; }
-  const nextLibrary = JSON.stringify([s.representativeId, s.proposals, s.subjects, library]);
-  if (nextLibrary !== librarySignature) {
-    librarySignature = nextLibrary; $('library').replaceChildren(); $('proposals').replaceChildren(); $('representative').replaceChildren();
-    for (const p of s.proposals) {
-      const row = element('p', `${p.name} の提案`);
-      if (s.representativeId === credentials.subjectId) row.append(button('この提案を確定', () => mutate('active-frame', { frameId: p.frameId, expectedVersion: state.version }, 'PUT')));
-      $('proposals').append(row);
-    }
-    if (!library.length) $('library').append(element('p', '事前フレームは未登録です。自由撮影できます。'));
-    for (const ref of library) {
-      const card = element('article'); card.append(image(ref.imageURL, ref.name), element('h3', `${ref.name} · ${ref.subjectCount}人`));
-      for (const v of ref.variants) {
-        const row = element('div'); row.append(image(v.imageURL, v.kind));
-        row.append(button(`${({frame:'手書きフレーム',box:'人物枠',silhouette:'シルエット',box_face:'人物枠＋顔位置'})[v.kind] || v.kind}を提案`, () => mutate('proposals', { frameId: v.id })));
-        if (s.representativeId === credentials.subjectId) row.append(button('このフレームを確定', () => mutate('active-frame', { frameId: v.id, expectedVersion: state.version }, 'PUT')));
-        card.append(row);
-      }
-      $('library').append(card);
-    }
-    if (s.representativeId === credentials.subjectId) {
-      const select = element('select'); select.setAttribute('aria-label', '次の代表者');
-      s.subjects.forEach((p, i) => { const o = element('option', `${i + 1}人目`); o.value = p.id; select.append(o); });
-      select.value = s.representativeId;
-      $('representative').append(select, button('代表者を変更', () => mutate('representative', { subjectId: select.value, expectedVersion: state.version })));
-    }
-  }
   const nextPhotos = JSON.stringify([s.photos, s.sharePolicy]);
   if (photoSignature === nextPhotos) return;
   photoSignature = nextPhotos; $('photos').replaceChildren();
@@ -81,7 +54,6 @@ function connect() {
   ws.onclose = e => { if (e.code === 4000) { stopped = true; $('connection').textContent = '別の画面で接続されました'; } if (!stopped) { $('connection').textContent = '再接続中'; setTimeout(connect, 2000); } };
 }
 $('refresh').onclick = () => refresh().catch(e => { $('error').textContent = e.message; });
-$('free').onclick = () => mutate('active-frame', { frameId: null, expectedVersion: state.version }, 'PUT').catch(e => { $('error').textContent = e.message; });
 $('reset').onclick = () => { if (confirm('写真の保存・共有確認を終えましたか？リセットすると再接続資格を失います。')) { stopped = true; socket?.close(); localStorage.removeItem(key); location.href = 'join.html'; } };
 if (!credentials) { $('missing').hidden = false; $('connection').textContent = ''; }
 else {

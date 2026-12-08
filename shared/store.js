@@ -115,14 +115,16 @@ class Store {
       check(!s.closed, 'セッションは終了しています', 409);
       const subject = s.subjects.find(p => p.id === actor.id);
       const fields = { sessionId, subjectId: subject?.id, subjectCount: s.subjects.length };
-      if (action === 'representative') {
+      if (this.maxSubjects > 1 && ['representative', 'proposals'].includes(action)) {
+        check(false, 'フレームは作成元のiOSアプリで選択してください', 403);
+      } else if (action === 'representative') {
         check(actor.role === 'photographer' || actor.id === s.hostId || actor.id === s.representativeId, '親機・代表者・撮影者のみ変更できます', 403);
         this.version(s, body.expectedVersion);
         check(s.subjects.some(p => p.id === body.subjectId), '参加中の被写体を選んでください');
         s.representativeId = body.subjectId;
       } else if (action === 'active-frame') {
         this.version(s, body.expectedVersion);
-        check(actor.id === s.representativeId || (actor.role === 'photographer' && body.frameId === null), '代表者のみフレームを確定できます', 403);
+        check(this.maxSubjects > 1 ? actor.id === s.hostId : (actor.id === s.representativeId || (actor.role === 'photographer' && body.frameId === null)), '作成元のiOSアプリのみフレームを変更できます', 403);
         if (body.frameId !== null) {
           const { ref, variant } = this.frame(d, body.frameId);
           this.event(d, 'frame_activated', { ...fields, referenceId: ref.id, frameVariantId: variant.id, kind: variant.kind, origin: ref.origin });

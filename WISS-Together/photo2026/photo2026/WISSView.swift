@@ -23,7 +23,7 @@ struct WISSView: View {
                         HStack {
                             Text(session.reference?.name ?? "自由撮影 / フレームなし").font(.headline)
                             Spacer()
-                            Text("\(session.subjects.count)/6人 · \(model.isRepresentative ? "代表者" : "被写体") · \(model.connected ? "接続中" : "再接続中")").font(.caption)
+                            Text("\(session.subjects.count)/6人 · \(model.isHost ? "作成者" : "被写体") · \(model.connected ? "接続中" : "再接続中")").font(.caption)
                         }
                         GeometryReader { proxy in
                             VStack(spacing: 12) {
@@ -51,9 +51,9 @@ struct WISSView: View {
                                 Button("参加者を招待") { showInvitations = true }
                                 Button("撮影を終了", role: .destructive) { confirmEnd = true }
                             }
-                            Button("フレームを選択・提案") { showLibrary = true }
+                            if model.isHost { Button("フレーム選択") { showLibrary = true } }
                             Button("撮影写真") { showPhotos = true }
-                            if model.isRepresentative { Button("自由撮影") { Task { await model.activate(nil) } } }
+                            if model.isHost { Button("自由撮影") { Task { await model.activate(nil) } } }
                         }.buttonStyle(TogetherButtonStyle())
                     }.padding(.horizontal, 16)
                 } else {
@@ -153,6 +153,12 @@ struct WISSView: View {
             Text("ご参加ありがとうございました。撮影した写真を確認できます。")
                 .foregroundStyle(.secondary)
             Button("撮影写真を見る") { showPhotos = true }.buttonStyle(TogetherButtonStyle(prominent: true))
+            if model.isHost {
+                Button("新しい撮影を開始") {
+                    selectedReference = nil; selectedVariant = nil
+                    Task { await model.create() }
+                }.buttonStyle(TogetherButtonStyle(prominent: true)).disabled(model.busy)
+            }
             Button("参加画面に戻る") { code = ""; model.reset() }.buttonStyle(TogetherButtonStyle())
         }.padding()
     }
@@ -165,19 +171,6 @@ struct WISSView: View {
     private var libraryView: some View {
         NavigationStack {
             Form {
-                if let session = model.session, !session.proposals.isEmpty {
-                    Section("グループからの提案") {
-                        ForEach(session.proposals, id: \.subjectId) { proposal in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(proposal.name)
-                                if model.isRepresentative {
-                                    Button("この提案を確定") { Task { await model.activate(proposal.frameId); if model.error.isEmpty { showLibrary = false } } }
-                                        .disabled(model.busy)
-                                }
-                            }
-                        }
-                    }
-                }
                 Section("参照写真を選択") {
                     if model.library.isEmpty {
                         Text("公開済みフレームはまだありません。自由撮影をご利用ください。")
@@ -210,25 +203,16 @@ struct WISSView: View {
                         }
                         if let variant = selectedVariant {
                             picture { remoteImage(reference.imageURL); remoteImage(variant.imageURL).opacity(0.65) }
-                            Button("グループに提案") { Task { await model.perform("proposals", body: ["frameId": variant.id]) } }
-                                .buttonStyle(TogetherButtonStyle()).disabled(model.busy)
-                            if model.isRepresentative {
-                                Button("撮影フレームに確定") { Task { await model.activate(variant.id); if model.error.isEmpty { showLibrary = false } } }
+                            if model.isHost {
+                                Button("このフレームを使う") { Task { await model.activate(variant.id); if model.error.isEmpty { showLibrary = false } } }
                                     .buttonStyle(TogetherButtonStyle(prominent: true)).disabled(model.busy)
                             }
                         }
                     }
                 }
                 Section("撮影設定") {
-                    if model.isRepresentative {
+                    if model.isHost {
                         Button("自由撮影にする") { Task { await model.activate(nil); if model.error.isEmpty { showLibrary = false } } }.disabled(model.busy)
-                    }
-                    if model.isRepresentative || model.isHost, let session = model.session {
-                        Menu("代表者を変更") {
-                            ForEach(Array(session.subjects.enumerated()), id: \.element.id) { index, subject in
-                                Button("\(index + 1)人目") { Task { await model.perform("representative", body: ["subjectId": subject.id, "expectedVersion": session.version]) } }
-                            }
-                        }.disabled(model.busy)
                     }
                 }
                 if !model.error.isEmpty { Text(model.error).foregroundStyle(.red) }
