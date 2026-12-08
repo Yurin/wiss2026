@@ -47,6 +47,8 @@ curl --fail https://photo-interface.com:8443/health
 
 同意したセッションが終了し、撮影者が写真を被写体へ届けた後、残っている全写真を自動で共有予約します。削除済み写真、未送信の下書き、参照写真は対象外です。端末保存は別操作で、保存済みの表示とアルバム共有状態が写真一覧に残ります。共有処理中の一覧は5秒ごとに更新します。
 
+**当日は会場ワーカー方式（`IMMICH_DELIVERY_MODE=venue`）で会場Immichへ送ります。手順は [docs/pair-venue-delivery.md](../docs/pair-venue-delivery.md) を参照してください。** 以下はバックエンドから直接送る方式の説明です。
+
 APIキーはサーバーの `.env` だけに設定し、iOS・Web・Gitへ含めません。現在のローカル設定は `IMMICH_ENABLED=false` / `IMMICH_DELIVERY_MODE=hold` です。IP決定後、プロトコル・ポート・APIパスまで含む `IMMICH_API_URL`（例 `https://host:port/api`）とサーバーからの到達性、Immichのバージョン・API権限を確認し、`IMMICH_ENABLED=true` / `IMMICH_DELIVERY_MODE=backend` に切り替えてPM2を再起動します。実サービスへの送信はまだ検証していません。会場内限定のIPでこのバックエンドから到達できない場合は、VPN接続など到達手段の準備が必要です。
 
 共有予約の写真は `WISS_DATA_DIR/album-sharing/assets`、同意・送信状態は同フォルダの `state.json` に永続保存します。通常セッションの6時間の期限とは別に保管し、アップロードとアルバム登録の両方が成功した後に予約用コピーを削除します。未コピーの共有対象写真があるセッションも自動削除しません。共有予約の保存上限は既定2GiBです。

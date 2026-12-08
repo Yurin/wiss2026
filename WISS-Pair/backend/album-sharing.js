@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const { Store, check } = require('../../shared/store');
 const { Integrations } = require('../../shared/integrations');
 
@@ -19,7 +19,8 @@ class AlbumSharing {
   policy() {
     return { version: CONSENT_VERSION, text: CONSENT_TEXT,
       accepting: !!this.env.IMMICH_ALBUM_ID,
-      ready: this.env.IMMICH_ENABLED === 'true' && this.env.IMMICH_DELIVERY_MODE === 'backend' && this.integrations.configured() };
+      // venue: the Immich endpoint and key live only on the venue worker PC.
+      ready: this.env.IMMICH_ENABLED === 'true' && (this.integrations.mode() === 'venue' || (this.integrations.mode() === 'backend' && this.integrations.configured())) };
   }
   status(sessionId, filename) {
     return this.store.data.photos[photoId(sessionId, filename)]?.shareStatus || (this.store.data.sessions[sessionId]?.consent?.agreed ? (this.store.data.sessions[sessionId].queueError ? 'attention' : 'queued') : 'not-shared');
@@ -90,6 +91,94 @@ class AlbumSharing {
       });
     } catch (error) { copied.forEach(file => fs.rmSync(file, {force:true})); throw error; }
     return records.map(r => ({ filename:r.filename, status:this.status(sessionId,r.filename) }));
+  }
+  // --- Venue worker delivery (IMMICH_DELIVERY_MODE=venue) ---------------------
+  // Mirrors the Together backend's /api/wiss/worker protocol so the same
+  // shared/venue-worker.js can deliver Pair photos from the venue network.
+  maxAttempts() { return Number(this.env.IMMICH_MAX_ATTEMPTS || 5); }
+  claim() {
+    check(this.integrations.mode() === 'venue', '会場ワーカー配送モードではありません', 409);
+    if (this.store.data.settings?.sharingPaused || this.env.IMMICH_ENABLED !== 'true') return null;
+    let claimed = null;
+    const job = Object.values(this.store.data.jobs).find(item => item.destination === 'immich' && ['pending','failed'].includes(item.status) &&
+      item.nextAttemptAt <= Date.now() && item.attempts < this.maxAttempts() && item.albumId === this.env.IMMICH_ALBUM_ID &&
+      fs.existsSync(this.store.assetPath(item.asset)));
+    if (!job) return null;
+    this.store.transaction(d => {
+      const current = d.jobs[job.id], photo = d.photos[current.photoId];
+      current.status = 'running'; current.routing = 'venue'; current.attempts++; current.error = null;
+      current.workerLease = randomBytes(24).toString('base64url');
+      current.workerLeaseUntil = Date.now() + Number(this.env.WISS_WORKER_LEASE_MS || 300000);
+      if (photo) photo.shareStatus = current.immichAssetId ? 'album-adding' : 'uploading';
+      claimed = { id: current.id, photoId: current.photoId, capturedAt: photo?.capturedAt || null, assetId: current.immichAssetId || null, lease: current.workerLease,
+        imageURL: `/api/wiss/worker/jobs/${encodeURIComponent(current.id)}/image` };
+    });
+    return claimed;
+  }
+  workerJob(jobId, lease) {
+    const job = this.store.data.jobs[jobId];
+    check(job?.destination === 'immich' && job.status === 'running' && job.routing === 'venue', '処理中の会場ジョブが見つかりません', 404);
+    const a = Buffer.from(String(lease || '')), b = Buffer.from(String(job.workerLease || ''));
+    check(job.workerLeaseUntil > Date.now() && a.length === b.length && b.length > 0 && timingSafeEqual(a, b), '会場ジョブ資格の期限切れです', 409);
+    return job;
+  }
+  workerImage(jobId, lease) {
+    const job = this.workerJob(jobId, lease);
+    const file = this.store.assetPath(job.asset);
+    check(fs.existsSync(file), '共有待ちの写真が見つかりません', 404);
+    return file;
+  }
+  report(jobId, lease, stage, body = {}) {
+    const job = this.workerJob(jobId, lease);
+    check(['asset-uploaded','complete','retry','uncertain','attention'].includes(stage), '処理段階が無効です');
+    this.store.transaction(d => {
+      const current = d.jobs[job.id], photo = d.photos[current.photoId] || {};
+      if (stage === 'asset-uploaded') {
+        check(typeof body.assetId === 'string' && /^[\da-f-]{36}$/i.test(body.assetId), 'Immich画像IDが不正です');
+        current.immichAssetId = body.assetId; current.duplicate = body.duplicate === true; photo.shareStatus = 'album-adding';
+      } else if (stage === 'complete') {
+        check(current.immichAssetId, 'アルバム登録前に画像IDを保存してください');
+        current.status = 'succeeded'; current.completedAt = new Date().toISOString(); current.error = null; photo.shareStatus = 'complete';
+      } else {
+        current.status = stage === 'retry' ? (current.attempts >= this.maxAttempts() ? 'attention' : 'failed') : stage;
+        current.error = String(body.error || '').slice(0, 180);
+        current.nextAttemptAt = stage === 'retry' ? Date.now() + Math.min(3600000, 5000 * (2 ** Math.max(0, current.attempts - 1))) : 0;
+        photo.shareStatus = current.status === 'attention' ? 'attention' : current.status === 'failed' ? 'retry' : stage;
+      }
+      if (stage !== 'asset-uploaded') { current.workerLease = null; current.workerLeaseUntil = 0; }
+    });
+  }
+  expireLeases() {
+    const expired = Object.values(this.store.data.jobs).filter(job => job.destination === 'immich' && job.status === 'running' && job.routing === 'venue' && job.workerLeaseUntil < Date.now());
+    if (!expired.length) return;
+    this.store.transaction(d => {
+      for (const { id } of expired) {
+        const job = d.jobs[id];
+        job.status = job.immichAssetId ? (job.attempts >= this.maxAttempts() ? 'attention' : 'failed') : 'uncertain';
+        job.error = job.immichAssetId ? '会場ワーカーが停止。アルバム登録を再開できます' : '会場ワーカー停止後の送信結果を確認してください';
+        job.workerLease = null; job.workerLeaseUntil = 0;
+        if (d.photos[job.photoId]) d.photos[job.photoId].shareStatus = job.status === 'attention' ? 'attention' : job.immichAssetId ? 'retry' : 'uncertain';
+      }
+    });
+  }
+  // --- Operator actions (same API shape as Together's /admin/) ----------------
+  setPaused(paused) { this.store.transaction(d => { d.settings ||= {}; d.settings.sharingPaused = paused === true; }); }
+  resolve(jobId, resolution) {
+    const job = this.store.data.jobs[jobId];
+    check(job?.destination === 'immich' && ['uncertain','attention'].includes(job.status), '運営確認が必要なジョブではありません', 409);
+    if (resolution === 'already-complete') {
+      this.store.transaction(d => { const current = d.jobs[jobId]; current.status = 'succeeded'; current.error = null; current.completedAt = new Date().toISOString(); if (d.photos[current.photoId]) d.photos[current.photoId].shareStatus = 'complete'; });
+      return;
+    }
+    check(resolution === 'retry', '解決方法が無効です');
+    check(this.integrations.retry(jobId, { resolveUncertain: true }), '共有ジョブを再試行できません', 409);
+  }
+  operatorImage(photoId) {
+    const job = Object.values(this.store.data.jobs).find(item => item.photoId === photoId);
+    check(job, '写真が見つかりません', 404);
+    const file = this.store.assetPath(job.asset);
+    check(fs.existsSync(file), '写真は送信完了後に削除済みです', 404);
+    return file;
   }
   async tick() {
     // Never redirect an already-consented queue to a different album.

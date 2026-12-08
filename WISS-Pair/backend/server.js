@@ -492,6 +492,57 @@ function copyGuideFeaturesToSession(sessionId, guideId, featuresUrl) {
 }
 
 app.use(express.json());
+
+// --- Conference album: venue worker and operator API ------------------------
+// Same protocol as Together's /api/wiss/worker/* so shared/venue-worker.js can
+// deliver Pair photos from the venue network (IMMICH_DELIVERY_MODE=venue).
+function bearer(req) {
+  return String(req.get("Authorization") || "").replace(/^Bearer /, "");
+}
+function secretMatches(actual, expected) {
+  if (!actual || !expected) return false;
+  const a = Buffer.from(String(actual));
+  const b = Buffer.from(String(expected));
+  return a.length === b.length && require("crypto").timingSafeEqual(a, b);
+}
+function requireSecret(req, name, label) {
+  if (!process.env[name]) throw Object.assign(new Error(`${label}資格が未設定です`), { statusCode: 503 });
+  if (!secretMatches(bearer(req), process.env[name])) throw Object.assign(new Error(`${label}資格が無効です`), { statusCode: 401 });
+}
+const workerAuth = (req) => requireSecret(req, "WISS_WORKER_TOKEN", "会場ワーカー");
+const operatorAuth = (req) => requireSecret(req, "WISS_OPERATOR_TOKEN", "運営アクセス");
+const noStore = (req, res, next) => { res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }); next(); };
+
+app.post("/api/wiss/worker/jobs/claim", noStore, (req, res) => {
+  workerAuth(req);
+  res.json({ job: albumSharing.claim() });
+});
+app.get("/api/wiss/worker/jobs/:jobId/image", noStore, (req, res) => {
+  workerAuth(req);
+  res.sendFile(albumSharing.workerImage(req.params.jobId, req.get("x-wiss-worker-lease")));
+});
+app.post("/api/wiss/worker/jobs/:jobId/report", noStore, (req, res) => {
+  workerAuth(req);
+  albumSharing.report(req.params.jobId, req.get("x-wiss-worker-lease"), req.body?.stage, req.body || {});
+  res.json({ ok: true });
+});
+app.post("/api/wiss/operator/auth-check", noStore, (req, res) => { operatorAuth(req); res.json({ ok: true }); });
+app.get("/api/wiss/operator/dashboard", noStore, (req, res) => { operatorAuth(req); res.json(albumSharing.integrations.dashboard()); });
+app.post("/api/wiss/operator/pause", noStore, (req, res) => { operatorAuth(req); albumSharing.setPaused(req.body?.paused === true); res.json({ ok: true }); });
+app.post("/api/wiss/operator/jobs/:jobId/retry", noStore, (req, res) => {
+  operatorAuth(req);
+  if (!albumSharing.integrations.retry(req.params.jobId)) throw Object.assign(new Error("共有ジョブが見つかりません"), { statusCode: 404 });
+  res.json({ ok: true });
+});
+app.post("/api/wiss/operator/jobs/:jobId/resolve", noStore, (req, res) => {
+  operatorAuth(req);
+  albumSharing.resolve(req.params.jobId, req.body?.resolution);
+  res.json({ ok: true });
+});
+app.get("/api/wiss/operator/photos/:photoId/image", noStore, (req, res) => {
+  operatorAuth(req);
+  res.sendFile(albumSharing.operatorImage(req.params.photoId));
+});
 app.use("/uploads", (req, res, next) => {
   const parts = req.path.split("/").filter(Boolean);
   if (parts.length !== 3 || !Object.values(dataDirectories).includes(parts[1]) || !/\.(png|jpe?g|webp)$/i.test(parts[2])) return res.sendStatus(404);
@@ -1563,7 +1614,7 @@ app.use((error, req, res, next) => {
 
 server.listen(port, host, () => {
   const shareTick = async () => {
-    try { albumSharing.scan(getSessionDir); await albumSharing.tick(); }
+    try { albumSharing.scan(getSessionDir); albumSharing.expireLeases(); await albumSharing.tick(); }
     catch { console.error("学会アルバムへの送信処理を確認してください"); }
   };
   void shareTick();
