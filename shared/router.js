@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
-const { Store, check, id, hash, now } = require('./store');
+const { Store, check, id, hash, now, TOGETHER_SHOT_LIMIT } = require('./store');
 const { Integrations } = require('./integrations');
 
 const wrap = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res)).catch(next);
@@ -64,6 +64,8 @@ function createWiss(options = {}) {
     const publishedSession = store.publicSession(s);
     return { ...publishedSession, single: !!options.single, guide: s.guide ? { kind: s.guide.kind, imageURL: s.guide.imageURL, referenceURL: s.guide.referenceURL, revision: s.guide.revision } : null, transform: s.transform || { x: 0, y: 0, scale: 1, opacity: 0.65 }, subjects: publishedSession.subjects.map(subject => ({ ...subject, connected: online.some(client => client.actor.id === subject.id) })),
       photographerConnected: online.some(client => client.actor.role === 'photographer'),
+      shotLimit: options.single ? null : TOGETHER_SHOT_LIMIT,
+      shotCount: Object.values(store.data.photos).filter(photo => photo.sessionId === s.id).length,
       sharingMode: s.sharingMode || 'per-photo',
       ownSessionConsent: s.sessionConsents?.[actor?.id]?.share ?? null,
       consentAnsweredCount: s.subjects.filter(p => typeof s.sessionConsents?.[p.id]?.share === 'boolean').length,

@@ -7,6 +7,9 @@ const id = () => randomUUID();
 const token = () => randomBytes(32).toString('base64url');
 const hash = value => createHash('sha256').update(String(value || '')).digest('hex');
 const now = () => new Date().toISOString();
+// Together sessions end automatically after this many shots; participants then
+// check the photos in the venue album instead of inside the app.
+const TOGETHER_SHOT_LIMIT = 3;
 function check(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), { statusCode: status });
 }
@@ -160,6 +163,9 @@ class Store {
       check(!s.closed, 'セッションは終了しています', 409);
       this.version(s, body.expectedVersion);
       check(s.subjects.length > 0, '被写体の参加が必要です', 409);
+      const together = this.maxSubjects > 1;
+      const shotCount = Object.values(d.photos).filter(p => p.sessionId === sessionId).length;
+      check(!together || shotCount < TOGETHER_SHOT_LIMIT, `撮影は${TOGETHER_SHOT_LIMIT}回までです`, 409);
       check(s.sharingMode !== 'session-end' || s.subjects.every(p => typeof s.sessionConsents?.[p.id]?.share === 'boolean'), '全員が撮影前の共有設定に回答してください', 409);
       check(typeof body.captureId === 'string' && /^[a-zA-Z0-9-]{8,80}$/.test(body.captureId), 'captureIdが必要です');
       const existing = Object.values(d.photos).find(p => p.sessionId === sessionId && p.captureId === body.captureId);
@@ -170,9 +176,13 @@ class Store {
         shareConsents: s.sharingMode === 'session-end' ? structuredClone(s.sessionConsents) : {}, shareStatus: (s.sharingMode === 'event-explained' || s.sharingMode === 'session-end' && s.subjects.every(p => s.sessionConsents[p.id].share)) ? 'waiting-session-end' : 'not-shared', shareConsentVersion: s.sharingMode === 'session-end' ? sessionSharing.VERSION : null,
         mode: s.mode, referenceId: selected?.ref.id || null, frameVariantId: s.activeFrameId,
         kind: selected?.variant.kind || null, origin: selected?.ref.origin || null,
-        asset, decision: 'draft', status: 'pending' };
+        asset, decision: together ? 'saved' : 'draft', status: 'pending' };
       d.photos[p.id] = p;
       this.event(d, 'photo_captured', { sessionId, photoId: p.id, subjectCount: p.subjectCount, referenceId: p.referenceId, frameVariantId: p.frameVariantId, kind: p.kind, origin: p.origin });
+      if (together && shotCount + 1 >= TOGETHER_SHOT_LIMIT) {
+        s.closed = true; s.closedReason = 'shot-limit'; s.version++;
+        this.queueSessionPhotos(d, s);
+      }
       return p;
     });
   }
@@ -277,4 +287,4 @@ class Store {
     }
   }
 }
-module.exports = { Store, check, id, token, hash, now };
+module.exports = { Store, check, id, token, hash, now, TOGETHER_SHOT_LIMIT };

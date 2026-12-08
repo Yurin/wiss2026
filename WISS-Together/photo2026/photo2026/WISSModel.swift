@@ -1,6 +1,5 @@
 import SwiftUI
 import Security
-import Photos
 
 struct WISSCredentials: Codable {
     let sessionId: String
@@ -30,18 +29,6 @@ struct WISSProposal: Decodable {
     let name: String
     let kind: String
 }
-struct WISSPhoto: Decodable, Identifiable {
-    let id: String
-    let imageURL: String
-    let decision: String
-    let capturedAt: String?
-    let consentSubjectCount: Int?
-    let answeredCount: Int?
-    let agreedCount: Int?
-    let ownShareConsent: Bool?
-    let shareStatus: String?
-    let eligibleForConsent: Bool?
-}
 struct WISSSharePolicy: Decodable {
     let enabled: Bool
     let text: String
@@ -59,7 +46,8 @@ struct WISSSession: Decodable {
     let closed: Bool
     let reference: WISSReference?
     let proposals: [WISSProposal]
-    let photos: [WISSPhoto]
+    let shotCount: Int?
+    let shotLimit: Int?
     let sharePolicy: WISSSharePolicy?
     let sharingMode: String?
     let ownSessionConsent: Bool?
@@ -215,38 +203,6 @@ final class WISSModel: ObservableObject {
     }
     func respondSessionConsent(_ share: Bool) async {
         await perform("session-consent", body: ["share": share, "statementVersion": session?.sharePolicy?.version ?? ""])
-    }
-    func respondShare(photoId: String, share: Bool) async {
-        guard let credentials, !busy else { return }; busy = true; defer { busy = false }
-        do {
-            let result: WISSSession = try await request("/sessions/\(credentials.sessionId)/photos/\(photoId)/share-consent", method: "POST", body: ["share": share, "statementVersion": session?.sharePolicy?.version ?? ""])
-            apply(result); error = ""
-        } catch { self.error = error.localizedDescription; await refresh() }
-    }
-    func deletePhoto(_ photo: WISSPhoto) async {
-        guard let credentials, !busy else { return }; busy = true; defer { busy = false }
-        do {
-            let _: WISSPhoto = try await request("/sessions/\(credentials.sessionId)/photos/\(photo.id)/decision", method: "POST", body: ["decision": "deleted"])
-            await refresh(); error = ""
-        } catch { self.error = error.localizedDescription }
-    }
-    func savePhotoToDevice(_ photo: WISSPhoto) async {
-        guard let credentials else { return }
-        do {
-            let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-            guard access == .authorized || access == .limited else { throw NSError(domain: "WISS", code: 1, userInfo: [NSLocalizedDescriptionKey: "写真ライブラリへの追加を許可してください"]) }
-            var request = URLRequest(url: url(photo.imageURL))
-            request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), let image = UIImage(data: data) else {
-                throw NSError(domain: "WISS", code: 2, userInfo: [NSLocalizedDescriptionKey: "写真を取得できません"])
-            }
-            try await PHPhotoLibrary.shared().performChanges {
-                PHAssetChangeRequest.creationRequestForAsset(from: image)
-            }
-            error = "端末の写真ライブラリへ保存しました"
-        } catch { self.error = error.localizedDescription }
     }
     private func connect() {
         guard active, let credentials else { return }

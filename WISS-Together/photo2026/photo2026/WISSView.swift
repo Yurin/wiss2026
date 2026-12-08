@@ -8,8 +8,6 @@ struct WISSView: View {
     @State private var confirmEnd = false
     @State private var code = ""
     @State private var showLibrary = false
-    @State private var showPhotos = false
-    @State private var photoToDelete: WISSPhoto?
     @State private var selectedReference: WISSReference?
     @State private var selectedVariant: WISSVariant?
 
@@ -35,6 +33,9 @@ struct WISSView: View {
                             Text(session.reference?.name ?? "自由撮影 / フレームなし").font(.headline)
                             Spacer()
                             Text("\(session.subjects.count)/6人 · \(model.isHost ? "作成者" : "被写体") · \(model.connected ? "接続中" : "再接続中")").font(.caption)
+                        }
+                        if let limit = session.shotLimit {
+                            Text("撮影 \(session.shotCount ?? 0)/\(limit)回 · \(limit)回目で撮影は自動で終了します").font(.caption)
                         }
                         if session.sharingMode == "session-end" {
                             Text(session.consentReady == true ? (session.sessionWillShare == true ? "終了時に全写真を公式アルバムへ共有" : "公式アルバムへ共有しません") : "共有設定の回答待ち：\(session.consentAnsweredCount ?? 0)/\(session.subjects.count)人")
@@ -67,7 +68,6 @@ struct WISSView: View {
                                 Button("撮影を終了", role: .destructive) { confirmEnd = true }
                             }
                             if model.isHost { Button("フレーム選択") { showLibrary = true } }
-                            Button("撮影写真") { showPhotos = true }
                             if model.isHost { Button("自由撮影") { Task { await model.activate(nil) } } }
                         }.buttonStyle(TogetherButtonStyle())
                     }.padding(.horizontal, 16)
@@ -99,11 +99,10 @@ struct WISSView: View {
                 Button("全員のセッションを終了", role: .destructive) { Task { await model.perform("close", body: [:]) } }
             }
             .sheet(isPresented: $showLibrary) { libraryView.presentationBackground(TogetherStyle.paper) }
-            .sheet(isPresented: $showPhotos) { photosView.presentationBackground(TogetherStyle.paper) }
             .task { await model.start() }
             .onChange(of: model.session?.closed) { _, closed in
                 if closed == true {
-                    showInvitations = false; showLibrary = false; showPhotos = false
+                    showInvitations = false; showLibrary = false
                     selectedReference = nil; selectedVariant = nil
                 }
             }
@@ -164,10 +163,9 @@ struct WISSView: View {
     private var finishedView: some View {
         VStack(spacing: 20) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(.green)
-            Text("撮影が終了しました").font(.title.bold()).accessibilityIdentifier("wissSessionFinished")
-            Text("ご参加ありがとうございました。撮影した写真を確認できます。")
-                .foregroundStyle(.secondary)
-            Button("撮影写真を見る") { showPhotos = true }.buttonStyle(TogetherButtonStyle(prominent: true))
+            Text("撮影お疲れ様でした").font(.title.bold()).accessibilityIdentifier("wissSessionFinished")
+            Text("撮った写真は会場のアルバムでご確認ください。")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center)
             if model.isHost {
                 Button("新しい撮影を開始") {
                     selectedReference = nil; selectedVariant = nil
@@ -234,55 +232,6 @@ struct WISSView: View {
             }.navigationTitle("フレーム")
                 .toolbar { Button("閉じる") { showLibrary = false } }
                 .task { await model.loadLibrary() }
-        }
-    }
-    private var photosView: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 240))]) {
-                    ForEach(model.session?.photos ?? []) { photo in
-                        VStack(alignment: .leading, spacing: 10) {
-                            remoteImage(photo.imageURL, authenticated: true).aspectRatio(4 / 3, contentMode: .fit)
-                            Text(photo.decision == "saved" ? "写真を確認" : "撮影者が確認中")
-                            if photo.decision == "saved" {
-                                Button("端末に保存") { Task { await model.savePhotoToDevice(photo) } }.buttonStyle(TogetherButtonStyle())
-                                if ["not-shared", "awaiting-consent", "waiting-session-end"].contains(photo.shareStatus ?? "not-shared") { Button("一時保存から削除", role: .destructive) { photoToDelete = photo } }
-                                if ["session-end", "event-explained"].contains(model.session?.sharingMode ?? "") {
-                                    Text(photo.shareStatus == "waiting-session-end" ? "撮影終了後に自動共有します" : shareStatus(photo.shareStatus, photo: photo)).font(.caption)
-                                } else if let session = model.session, let policy = session.sharePolicy, policy.enabled {
-                                    Text(policy.text).font(.footnote).fixedSize(horizontal: false, vertical: true)
-                                    if photo.ownShareConsent == nil && photo.eligibleForConsent == true {
-                                        VStack(alignment: .leading) {
-                                            Button("WISS公式アルバムに共有する") { Task { await model.respondShare(photoId: photo.id, share: true) } }.buttonStyle(TogetherButtonStyle(prominent: true))
-                                            Button("共有しない") { Task { await model.respondShare(photoId: photo.id, share: false) } }.buttonStyle(TogetherButtonStyle())
-                                        }.disabled(model.busy)
-                                        Text("この写真について、撮影時に参加していた全員の回答が「共有する」の場合だけ送信されます。回答しなくても撮影や次の撮影に影響しません。").font(.caption)
-                                    } else {
-                                        Text(photo.eligibleForConsent != true ? "撮影時の参加者が共有を選択します" : photo.ownShareConsent == true ? "あなたは共有に同意済み" : "あなたは共有しないと回答済み")
-                                        Text(shareStatus(photo.shareStatus, photo: photo)).font(.caption)
-                                    }
-                                }
-                            }
-                        }.padding(8).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                }.padding()
-            }.confirmationDialog("全員の写真一覧から削除しますか？端末に保存済みの写真は残ります。", isPresented: Binding(get: { photoToDelete != nil }, set: { if !$0 { photoToDelete = nil } }), titleVisibility: .visible) {
-                Button("写真を削除", role: .destructive) { if let photo = photoToDelete { Task { await model.deletePhoto(photo) } }; photoToDelete = nil }
-            }.navigationTitle("撮影写真").toolbar { Button("更新") { Task { await model.refresh() } }; Button("閉じる") { showPhotos = false } }
-        }
-    }
-    private func shareStatus(_ status: String?, photo: WISSPhoto) -> String {
-        switch status {
-        case "awaiting-consent": return "共有の回答待ち：\(photo.answeredCount ?? 0)/\(photo.consentSubjectCount ?? 0)人"
-        case "queued": return "公式共有を予約しました"
-        case "uploading": return "公式アルバムへ写真を送信中"
-        case "album-adding": return "公式アルバムへ登録中"
-        case "complete": return "WISS公式アルバムへの共有完了"
-        case "retry": return "通信を待って再試行します"
-        case "uncertain": return "送信結果を確認しています。未共有とは限りません"
-        case "attention": return "運営が共有状況を確認しています"
-        case "not-shared": return "この写真は公式共有されません"
-        default: return "共有状況を確認中"
         }
     }
 }
