@@ -179,7 +179,7 @@ struct WISSView: View {
         Color.black.overlay { ZStack { content() } }.aspectRatio(4 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 10))
     }
     private func remoteImage(_ path: String, authenticated: Bool = false) -> some View {
-        AsyncImage(url: model.url(path, authenticated: authenticated)) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
+        RemotePhotoView(url: model.url(path, authenticated: authenticated))
     }
     private var libraryView: some View {
         NavigationStack {
